@@ -741,6 +741,7 @@
     <string name="content_desc_conditions_count">The number of conditions in this event</string>
     <string name="content_desc_actions_count">The number of actions in this event</string>
     <string name="content_desc_open_event_list">Open the event list</string>
+    <string name="content_desc_toggle_coordinate_sign" translatable="false">Toggle coordinate sign</string>
 
 
     <!-- Condition expression -->

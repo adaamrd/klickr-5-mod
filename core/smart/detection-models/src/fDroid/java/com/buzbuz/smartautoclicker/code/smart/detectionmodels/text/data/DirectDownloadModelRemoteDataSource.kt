@@ -94,9 +94,21 @@ internal class DirectDownloadModelRemoteDataSource @Inject constructor(
         _currentlyDownloading.update { old -> old - alphabet }
     }
 
-    private fun downloadFile(url: String, dest: File, onProgress: (Int) -> Unit): Boolean {
-        val connection = URL(url).openConnection() as HttpURLConnection
+    internal fun downloadFile(url: String, dest: File, onProgress: (Int) -> Unit): Boolean {
+        var connection: HttpURLConnection? = null
         try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+            }
+
+            val responseCode = connection.responseCode
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                Log.e(TAG, "Unexpected HTTP response $responseCode while downloading models file")
+                return false
+            }
+
             val totalBytes = connection.contentLengthLong
             var bytesRead = 0L
             connection.inputStream.use { input ->
@@ -108,7 +120,9 @@ internal class DirectDownloadModelRemoteDataSource @Inject constructor(
                     while (bytes >= 0) {
                         output.write(buffer, 0, bytes)
                         bytesRead += bytes
-                        if (totalBytes > 0) onProgress((bytesRead * 100 / totalBytes).toInt())
+                        if (totalBytes > 0) {
+                            onProgress((bytesRead * 100 / totalBytes).toInt().coerceIn(0, 100))
+                        }
                         bytes = input.read(buffer)
                     }
                 }
@@ -119,27 +133,52 @@ internal class DirectDownloadModelRemoteDataSource @Inject constructor(
             Log.e(TAG, "Error while downloading models file", ex)
             return false
         } finally {
-            connection.disconnect()
+            connection?.disconnect()
         }
     }
 
-    private fun unzip(zipFile: File, destDir: File, onProgress: (Int) -> Unit): Boolean {
+    internal fun unzip(zipFile: File, destDir: File, onProgress: (Int) -> Unit): Boolean {
+        val extractedFiles = mutableListOf<File>()
         try {
-            val totalEntries = ZipFile(zipFile).size()
+            val totalEntries = ZipFile(zipFile).use { it.size() }
+            if (totalEntries <= 0) return false
+
+            destDir.mkdirs()
+            val destCanonical = destDir.canonicalFile
             var processed = 0
 
             ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
+                    val normalizedName = entry.name.replace('\\', '/')
+                    if (isUnsafeZipEntryPath(normalizedName)) {
+                        Log.e(TAG, "Blocked unsafe zip entry: ${entry.name}")
+                        extractedFiles.forEach(File::delete)
+                        return false
+                    }
 
                     if (!entry.isDirectory) {
                         // Strip any leading directory from the zip entry — we only want the file name
-                        val outFile = File(destDir, File(entry.name).name)
+                        val fileName = normalizedName.substringAfterLast('/')
+                        if (fileName.isBlank() || fileName == "." || fileName == "..") {
+                            Log.e(TAG, "Blocked invalid zip entry name: ${entry.name}")
+                            extractedFiles.forEach(File::delete)
+                            return false
+                        }
+
+                        val outFile = File(destCanonical, fileName)
+                        if (outFile.canonicalFile.parentFile != destCanonical) {
+                            Log.e(TAG, "Blocked zip-slip entry: ${entry.name}")
+                            extractedFiles.forEach(File::delete)
+                            return false
+                        }
+
                         outFile.outputStream().use { zis.copyTo(it) }
+                        extractedFiles += outFile
                     }
 
                     processed++
-                    onProgress(processed * 100 / totalEntries)
+                    onProgress((processed * 100 / totalEntries).coerceIn(0, 100))
 
                     zis.closeEntry()
                     entry = zis.nextEntry
@@ -148,14 +187,23 @@ internal class DirectDownloadModelRemoteDataSource @Inject constructor(
                 return true
             }
         } catch (ex: Exception) {
+            extractedFiles.forEach(File::delete)
             Log.e(TAG, "Error while installing models file", ex)
             return false
         }
     }
+
+    private fun isUnsafeZipEntryPath(normalizedName: String): Boolean =
+        normalizedName.isBlank() ||
+            normalizedName.contains('\u0000') ||
+            normalizedName.startsWith('/') ||
+            normalizedName.split('/').any { it == ".." }
 }
 
 private fun OCRAlphabet.getRecognitionModelUrl(): String =
     "${GITHUB_BASE_URL}${name.lowercase()}.zip"
 
+private const val CONNECT_TIMEOUT_MS = 15_000
+private const val READ_TIMEOUT_MS = 30_000
 private const val GITHUB_BASE_URL = "https://github.com/Nain57/Smart-AutoClicker/releases/download/recognition-models-1.0.0/"
 private const val TAG = "DirectDownloadModelRemoteDataSource"

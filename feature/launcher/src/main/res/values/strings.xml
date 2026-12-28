@@ -134,4 +134,52 @@
     <string name="content_desc_pick_scenario">Select %1$s</string>
     <string name="content_desc_current_scenario">Current scenario</string>
 
+    <!-- Auto-Enable Accessibility & Advanced Binding (Phase 2) -->
+    <string name="list_header_settings_auto_accessibility" translatable="false">Auto-Enable Accessibility &amp; Advanced Binding</string>
+    <string name="field_write_secure_settings_title" translatable="false">WRITE_SECURE_SETTINGS</string>
+    <string name="field_write_secure_settings_granted" translatable="false">Granted</string>
+    <string name="field_write_secure_settings_not_granted" translatable="false">Not granted</string>
+    <string name="field_auto_accessibility_title" translatable="false">Auto-enable Accessibility</string>
+    <string name="field_auto_accessibility_desc" translatable="false">Append Klick\'r to enabled accessibility services on resume, toggle ON, and Quick Tile launch without removing other services.</string>
+    <string name="button_auto_accessibility_reconnect" translatable="false">Reconnect Now</string>
+    <string name="title_hyperos_security_guidance" translatable="false">HyperOS Security Restriction</string>
+    <string name="message_hyperos_security_guidance" translatable="false">On HyperOS/MIUI, open Developer options → enable \"USB debugging (Security settings)\" and reboot the device before retrying.</string>
+    <string name="title_adb_ashell_commands" translatable="false">aShell You / ADB Commands</string>
+    <string name="desc_adb_ashell_commands" translatable="false">Run these commands in aShell You (local Shizuku/ADB shell) or from a computer via adb shell.</string>
+    <string name="button_adb_copy_all" translatable="false">Copy all commands</string>
+    <string name="content_desc_copy_adb_command" translatable="false">Copy command</string>
+    <string name="label_adb_cmd_secure_settings" translatable="false">Grant WRITE_SECURE_SETTINGS</string>
+    <string name="label_adb_cmd_restricted_settings" translatable="false">Allow restricted settings</string>
+    <string name="label_adb_cmd_background" translatable="false">Allow background execution</string>
+    <string name="toast_adb_command_copied" translatable="false">Command copied to clipboard</string>
+    <string name="title_shizuku_grant" translatable="false">Shizuku One-Tap Grant</string>
+    <string name="shizuku_status_not_installed" translatable="false">Shizuku is not installed</string>
+    <string name="shizuku_status_not_running" translatable="false">Shizuku is installed but not running</string>
+    <string name="shizuku_status_permission_required" translatable="false">Shizuku running — permission required</string>
+    <string name="shizuku_status_ready" translatable="false">Shizuku ready</string>
+    <string name="button_shizuku_grant" translatable="false">Grant via Shizuku</string>
+    <string name="button_shizuku_open" translatable="false">Open Shizuku</string>
+    <string name="button_shizuku_refresh" translatable="false">Refresh</string>
+    <string name="title_wireless_adb_grant" translatable="false">Wireless Debugging Pairing</string>
+    <string name="desc_wireless_adb_grant" translatable="false">Pair directly over Android Wireless Debugging to self-grant permissions without a PC.</string>
+    <string name="wireless_state_idle" translatable="false">Not started</string>
+    <string name="wireless_state_needs_notifications" translatable="false">Notification permission is required to show the pairing code prompt. Allow notifications or enter the 6-digit code below.</string>
+    <string name="wireless_state_discovering" translatable="false">Searching for Wireless debugging pairing service…</string>
+    <string name="wireless_state_awaiting_code" translatable="false">Pairing service found at %1$s:%2$d. Enter the 6-digit code.</string>
+    <string name="wireless_state_pairing" translatable="false">Pairing with %1$s:%2$d…</string>
+    <string name="wireless_state_connecting" translatable="false">Connecting to Wireless debugging…</string>
+    <string name="wireless_state_connecting_endpoint" translatable="false">Connecting to %1$s:%2$d…</string>
+    <string name="wireless_state_granting" translatable="false">Running permission grant commands…</string>
+    <string name="wireless_state_succeeded" translatable="false">Permissions granted via Wireless Debugging.</string>
+    <string name="button_wireless_start" translatable="false">Start Wireless Pairing</string>
+    <string name="button_wireless_stop" translatable="false">Stop</string>
+    <string name="button_wireless_open_settings" translatable="false">Open Wireless Debugging</string>
+    <string name="button_wireless_grant_paired" translatable="false">Grant (Already Paired)</string>
+    <string name="button_wireless_reset" translatable="false">Reset</string>
+    <string name="button_wireless_pair_and_grant" translatable="false">Pair &amp; Grant</string>
+    <string name="button_wireless_request_notifications" translatable="false">Allow Notifications</string>
+    <string name="button_wireless_open_notification_settings" translatable="false">Open Notification Settings</string>
+    <string name="label_wireless_pair_code" translatable="false">6-digit pairing code</string>
+    <string name="helper_wireless_pair_code" translatable="false">Shown under Wireless debugging → Pair device with pairing code.</string>
+
 </resources>

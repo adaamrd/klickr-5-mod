@@ -28,6 +28,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Needed to request battery optimization exemption on HyperOS and other aggressive OEM devices. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Optional: granted via ADB/Shizuku/Wireless Debugging for Auto-Accessibility on HyperOS. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Needed by NsdManager for built-in Wireless Debugging mDNS service discovery. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:name="${smartAutoClickerApplication}"

@@ -27,6 +27,8 @@ import com.buzbuz.smartautoclicker.core.common.accessibility.domain.LocalAccessi
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.dumb.domain.model.DumbScenario
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.usecase.RequestServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.UserConsentState
@@ -49,6 +51,7 @@ class ScenarioViewModel @Inject constructor(
     private val serviceConnection: LocalAccessibilityServiceConnection,
     private val startScenario: StartScenarioUseCase,
     private val tutorialRepository: TutorialRepository,
+    private val autoAccessibilityEnabler: AutoAccessibilityEnabler,
 ) : ViewModel() {
 
     val userConsentState: StateFlow<UserConsentState> = revenueRepository.userConsentState
@@ -64,6 +67,12 @@ class ScenarioViewModel @Inject constructor(
 
     fun refreshPurchaseState() {
         revenueRepository.refreshPurchases()
+    }
+
+    fun autoReconnectAccessibilityIfNeeded(): AutoAccessibilityEnableResult? {
+        if (!settingsRepository.isAutoAccessibilityEnabled()) return null
+        if (serviceConnection.isServiceStarted()) return null
+        return autoAccessibilityEnabler.ensureEnabled()
     }
 
     fun startPermissionFlowIfNeeded(activity: ComponentActivity, onAllGranted: () -> Unit) {

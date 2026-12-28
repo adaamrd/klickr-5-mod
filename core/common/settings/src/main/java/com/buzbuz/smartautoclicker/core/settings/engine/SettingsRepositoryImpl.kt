@@ -70,6 +70,10 @@ internal class SettingsRepositoryImpl @Inject constructor(
         .stateIn(coroutineScope, SharingStarted.Eagerly, false)
     override val showOnLockScreenFlow: Flow<Boolean> = _showOnLockScreenFlow
 
+    private val _isAutoAccessibilityEnabledFlow: StateFlow<Boolean> = dataSource.isAutoAccessibilityEnabled()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, false)
+    override val isAutoAccessibilityEnabledFlow: Flow<Boolean> = _isAutoAccessibilityEnabledFlow
+
     override val proGraceReminderDismissedAtMs: Flow<Long> = dataSource.proGraceReminderDismissedAt()
 
     override val scenarioSortSettings: Flow<ScenarioSortSettings> = scenarioSortSettingsDatasource.getSortConfig()
@@ -126,6 +130,16 @@ internal class SettingsRepositoryImpl @Inject constructor(
     override fun toggleShowOnLockScreenFlow() {
         coroutineScope.launch {
             dataSource.toggleShowOnLockScreen()
+        }
+    }
+
+
+    override fun isAutoAccessibilityEnabled(): Boolean =
+        _isAutoAccessibilityEnabledFlow.value
+
+    override fun toggleAutoAccessibility() {
+        coroutineScope.launch {
+            dataSource.toggleAutoAccessibility()
         }
     }
 

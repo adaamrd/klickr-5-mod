@@ -105,6 +105,7 @@ class ScenarioActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         scenarioViewModel.refreshPurchaseState()
+        scenarioViewModel.autoReconnectAccessibilityIfNeeded()
     }
 
     private fun startScenario(item: Identifiable) {

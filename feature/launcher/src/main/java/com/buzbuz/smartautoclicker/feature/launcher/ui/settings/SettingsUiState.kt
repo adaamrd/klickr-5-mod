@@ -18,6 +18,8 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import androidx.annotation.StringRes
 
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
 import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiState
 
@@ -32,12 +34,46 @@ data class SettingsUiState(
     val missingPermissionsCount: Int,
     /** Formatted as "versionName - distribution - packageName". */
     val appVersion: String,
+    /** State of the Auto-Enable Accessibility & Advanced Binding section. */
+    val autoAccessibility: AutoAccessibilityUiState = AutoAccessibilityUiState(),
 ) {
 
     data class Switch(
         val type: SettingsSwitch,
         val checked: Boolean,
     )
+}
+
+data class AutoAccessibilityUiState(
+    val isEnabled: Boolean = false,
+    val hasWriteSecureSettingsPermission: Boolean = false,
+    val packageName: String = "",
+    val adbCommands: List<AdbGrantCommand> = emptyList(),
+    val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
+    val isShizukuGranting: Boolean = false,
+    val wirelessState: WirelessPairingState = WirelessPairingState.Idle,
+    val feedback: AutoAccessibilityFeedback? = null,
+) {
+    val combinedAdbCommands: String
+        get() = adbCommands.joinToString(separator = "\n") { it.command }
+}
+
+data class AdbGrantCommand(
+    @param:StringRes val labelRes: Int,
+    val command: String,
+)
+
+data class AutoAccessibilityFeedback(
+    val message: String,
+    val tone: FeedbackTone,
+    val hyperOsGuidance: String? = null,
+)
+
+enum class FeedbackTone {
+    SUCCESS,
+    INFO,
+    WARNING,
+    ERROR,
 }
 
 enum class SettingsSection {

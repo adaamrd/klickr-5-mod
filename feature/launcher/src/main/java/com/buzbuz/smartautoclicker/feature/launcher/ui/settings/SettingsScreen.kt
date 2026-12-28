@@ -16,10 +16,21 @@
  */
 package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,9 +38,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,8 +62,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -51,21 +76,33 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 
-import com.buzbuz.smartautoclicker.feature.launcher.R
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.appbar.AppTopBar
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.IconTextButton
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.IconTextButtonStyle
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.LoadableButton
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.OutlinedLoadableButton
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.CardStyle
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.ContentCard
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.dividers.HorizontalFieldDivider
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.DataDisplayField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.SelectorField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.SwitchField
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.TextInputField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.lists.SectionHeader
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.text.FieldDescription
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ScreenPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProPurchase
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
+import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProCheckState
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiState
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProSettingsField
+
+import com.buzbuz.smartautoclicker.core.common.designsystem.R as DesignSystemR
 
 /** Displays the application settings. */
 @Composable
@@ -77,6 +114,14 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? ComponentActivity
+    val context = LocalContext.current
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) viewModel.startWirelessPairing()
+        else viewModel.openNotificationSettings()
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshPermissions() }
 
@@ -85,6 +130,26 @@ fun SettingsScreen(
         onNavigateUp = dropUnlessResumed(block = onNavigateUp),
         onSwitchClick = viewModel::toggle,
         onPermissionsClick = dropUnlessResumed(block = onPermissionsClick),
+        onAutoAccessibilityToggle = viewModel::onAutoAccessibilityToggle,
+        onReconnectNowClick = viewModel::reconnectAccessibilityNow,
+        onCopyCommandClick = { label, command -> context.copyCommandToClipboard(label, command) },
+        onShizukuGrantClick = viewModel::grantViaShizuku,
+        onOpenShizukuClick = viewModel::openShizuku,
+        onRefreshShizukuClick = viewModel::refreshShizukuStatus,
+        onStartWirelessPairing = viewModel::startWirelessPairing,
+        onStopWirelessPairing = viewModel::stopWirelessPairing,
+        onPairAndGrantWireless = { pairCode -> viewModel.pairAndGrantWireless(pairCode) },
+        onGrantWirelessAlreadyPaired = viewModel::grantWirelessAlreadyPaired,
+        onOpenWirelessDebuggingSettings = viewModel::openWirelessDebuggingSettings,
+        onRequestNotificationPermission = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.openNotificationSettings()
+            }
+        },
+        onOpenNotificationSettings = viewModel::openNotificationSettings,
+        onResetWirelessPairing = viewModel::resetWirelessPairing,
         onPrivacySettingsClick = dropUnlessResumed { activity?.let(viewModel::showPrivacySettings) },
         onTroubleshootingClick = dropUnlessResumed { activity?.let(viewModel::showTroubleshootingDialog) },
         onProCheckAgain = viewModel::checkPurchasesAgain,
@@ -110,6 +175,20 @@ internal fun Settings(
     getProPurchaseInfo: () -> String?,
     modifier: Modifier = Modifier,
     scrollToPro: Boolean = false,
+    onAutoAccessibilityToggle: (Boolean) -> Unit = {},
+    onReconnectNowClick: () -> Unit = {},
+    onCopyCommandClick: (label: String, command: String) -> Unit = { _, _ -> },
+    onShizukuGrantClick: () -> Unit = {},
+    onOpenShizukuClick: () -> Unit = {},
+    onRefreshShizukuClick: () -> Unit = {},
+    onStartWirelessPairing: () -> Unit = {},
+    onStopWirelessPairing: () -> Unit = {},
+    onPairAndGrantWireless: (String) -> Unit = {},
+    onGrantWirelessAlreadyPaired: () -> Unit = {},
+    onOpenWirelessDebuggingSettings: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    onResetWirelessPairing: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val proFieldRequester = remember { BringIntoViewRequester() }
@@ -174,6 +253,24 @@ internal fun Settings(
                     showFirstDivider = true,
                 )
 
+                AutoAccessibilitySection(
+                    state = uiState.autoAccessibility,
+                    onToggle = onAutoAccessibilityToggle,
+                    onReconnectNowClick = onReconnectNowClick,
+                    onCopyCommandClick = onCopyCommandClick,
+                    onShizukuGrantClick = onShizukuGrantClick,
+                    onOpenShizukuClick = onOpenShizukuClick,
+                    onRefreshShizukuClick = onRefreshShizukuClick,
+                    onStartWirelessPairing = onStartWirelessPairing,
+                    onStopWirelessPairing = onStopWirelessPairing,
+                    onPairAndGrantWireless = onPairAndGrantWireless,
+                    onGrantWirelessAlreadyPaired = onGrantWirelessAlreadyPaired,
+                    onOpenWirelessDebuggingSettings = onOpenWirelessDebuggingSettings,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onOpenNotificationSettings = onOpenNotificationSettings,
+                    onResetWirelessPairing = onResetWirelessPairing,
+                )
+
                 // Scenario filters switch is available on all devices, the section is never empty
                 SectionHeader(
                     title = stringResource(R.string.list_header_settings_ui),
@@ -216,6 +313,477 @@ internal fun Settings(
 }
 
 @Composable
+private fun AutoAccessibilitySection(
+    state: AutoAccessibilityUiState,
+    onToggle: (Boolean) -> Unit,
+    onReconnectNowClick: () -> Unit,
+    onCopyCommandClick: (label: String, command: String) -> Unit,
+    onShizukuGrantClick: () -> Unit,
+    onOpenShizukuClick: () -> Unit,
+    onRefreshShizukuClick: () -> Unit,
+    onStartWirelessPairing: () -> Unit,
+    onStopWirelessPairing: () -> Unit,
+    onPairAndGrantWireless: (String) -> Unit,
+    onGrantWirelessAlreadyPaired: () -> Unit,
+    onOpenWirelessDebuggingSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onResetWirelessPairing: () -> Unit,
+) {
+    val wirelessHyperOsGuidance = (state.wirelessState as? WirelessPairingState.Failed)?.hyperOsGuidance
+    val activeHyperOsGuidance = state.feedback?.hyperOsGuidance ?: wirelessHyperOsGuidance
+
+    SectionHeader(
+        title = stringResource(R.string.list_header_settings_auto_accessibility),
+        icon = R.drawable.ic_settings_section_permissions,
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.m)) {
+        DataDisplayField(
+            title = stringResource(R.string.field_write_secure_settings_title),
+            description = FieldDescription.Single(
+                stringResource(
+                    if (state.hasWriteSecureSettingsPermission) {
+                        R.string.field_write_secure_settings_granted
+                    } else {
+                        R.string.field_write_secure_settings_not_granted
+                    }
+                )
+            ),
+            icon = {
+                Icon(
+                    painter = painterResource(
+                        if (state.hasWriteSecureSettingsPermission) {
+                            DesignSystemR.drawable.ds_ic_confirm
+                        } else {
+                            DesignSystemR.drawable.ds_ic_cancel
+                        }
+                    ),
+                    contentDescription = null,
+                    tint = if (state.hasWriteSecureSettingsPermission) {
+                        KlickrTheme.colors.success
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+            },
+        )
+
+        HorizontalFieldDivider()
+
+        SwitchField(
+            title = stringResource(R.string.field_auto_accessibility_title),
+            description = FieldDescription.Single(stringResource(R.string.field_auto_accessibility_desc)),
+            checked = state.isEnabled,
+            onCheckedChange = onToggle,
+        )
+
+        OutlinedLoadableButton(
+            text = stringResource(R.string.button_auto_accessibility_reconnect),
+            onClick = onReconnectNowClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        state.feedback?.let { feedback ->
+            FeedbackBannerCard(feedback = feedback)
+        }
+
+        if (activeHyperOsGuidance != null) {
+            HyperOsGuidanceCard(guidance = activeHyperOsGuidance)
+        }
+
+        ShizukuGrantCard(
+            status = state.shizukuStatus,
+            isGranting = state.isShizukuGranting,
+            onGrantClick = onShizukuGrantClick,
+            onOpenShizukuClick = onOpenShizukuClick,
+            onRefreshClick = onRefreshShizukuClick,
+        )
+
+        WirelessAdbCard(
+            wirelessState = state.wirelessState,
+            onStartPairing = onStartWirelessPairing,
+            onStopPairing = onStopWirelessPairing,
+            onPairAndGrant = onPairAndGrantWireless,
+            onGrantAlreadyPaired = onGrantWirelessAlreadyPaired,
+            onOpenWirelessSettings = onOpenWirelessDebuggingSettings,
+            onRequestNotificationPermission = onRequestNotificationPermission,
+            onOpenNotificationSettings = onOpenNotificationSettings,
+            onReset = onResetWirelessPairing,
+        )
+
+        AdbCommandsCard(
+            commands = state.adbCommands,
+            combinedCommands = state.combinedAdbCommands,
+            onCopyCommandClick = onCopyCommandClick,
+        )
+    }
+}
+
+@Composable
+private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
+    val (containerColor, contentColor) = when (feedback.tone) {
+        FeedbackTone.SUCCESS -> MaterialTheme.colorScheme.primaryContainer to KlickrTheme.colors.success
+        FeedbackTone.INFO -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        FeedbackTone.WARNING -> KlickrTheme.colors.warningContainer to KlickrTheme.colors.warning
+        FeedbackTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+    ) {
+        Text(
+            text = feedback.message,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(KlickrTheme.spacing.m),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun HyperOsGuidanceCard(guidance: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = KlickrTheme.colors.warningContainer,
+            contentColor = KlickrTheme.colors.warning,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(KlickrTheme.spacing.l),
+            verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xs),
+        ) {
+            Text(
+                text = stringResource(R.string.title_hyperos_security_guidance),
+                style = KlickrTheme.typography.fieldTitle,
+            )
+            Text(
+                text = guidance,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShizukuGrantCard(
+    status: ShizukuStatus,
+    isGranting: Boolean,
+    onGrantClick: () -> Unit,
+    onOpenShizukuClick: () -> Unit,
+    onRefreshClick: () -> Unit,
+) {
+    val statusTextRes = when (status) {
+        ShizukuStatus.NOT_INSTALLED -> R.string.shizuku_status_not_installed
+        ShizukuStatus.NOT_RUNNING -> R.string.shizuku_status_not_running
+        ShizukuStatus.PERMISSION_REQUIRED -> R.string.shizuku_status_permission_required
+        ShizukuStatus.READY -> R.string.shizuku_status_ready
+    }
+    val canGrant = status == ShizukuStatus.READY || status == ShizukuStatus.PERMISSION_REQUIRED
+
+    ContentCard(
+        modifier = Modifier.fillMaxWidth(),
+        title = stringResource(R.string.title_shizuku_grant),
+        style = CardStyle.Outlined,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+            DataDisplayField(
+                title = stringResource(statusTextRes),
+                icon = {
+                    Icon(
+                        painter = painterResource(
+                            if (status == ShizukuStatus.READY) {
+                                DesignSystemR.drawable.ds_ic_confirm
+                            } else {
+                                DesignSystemR.drawable.ds_ic_settings
+                            }
+                        ),
+                        contentDescription = null,
+                        tint = if (status == ShizukuStatus.READY) {
+                            KlickrTheme.colors.success
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+            ) {
+                if (canGrant) {
+                    LoadableButton(
+                        text = stringResource(R.string.button_shizuku_grant),
+                        onClick = onGrantClick,
+                        loading = isGranting,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    LoadableButton(
+                        text = stringResource(R.string.button_shizuku_open),
+                        onClick = onOpenShizukuClick,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                OutlinedLoadableButton(
+                    text = stringResource(R.string.button_shizuku_refresh),
+                    onClick = onRefreshClick,
+                    enabled = !isGranting,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WirelessAdbCard(
+    wirelessState: WirelessPairingState,
+    onStartPairing: () -> Unit,
+    onStopPairing: () -> Unit,
+    onPairAndGrant: (String) -> Unit,
+    onGrantAlreadyPaired: () -> Unit,
+    onOpenWirelessSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onReset: () -> Unit,
+) {
+    var pairCode by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(wirelessState) {
+        if (wirelessState is WirelessPairingState.Succeeded) {
+            pairCode = ""
+        }
+    }
+
+    val isActiveDiscovery = wirelessState is WirelessPairingState.Discovering ||
+        wirelessState is WirelessPairingState.AwaitingPairCode
+    val isPairing = wirelessState is WirelessPairingState.Pairing
+    val isConnectingOrGranting = wirelessState is WirelessPairingState.Connecting ||
+        wirelessState is WirelessPairingState.Granting
+    val isBusy = isPairing || isConnectingOrGranting
+
+    ContentCard(
+        modifier = Modifier.fillMaxWidth(),
+        title = stringResource(R.string.title_wireless_adb_grant),
+        style = CardStyle.Outlined,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+            Text(
+                text = stringResource(R.string.desc_wireless_adb_grant),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text(
+                text = wirelessState.toStatusText(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = when (wirelessState) {
+                    is WirelessPairingState.Succeeded -> KlickrTheme.colors.success
+                    is WirelessPairingState.Failed -> MaterialTheme.colorScheme.error
+                    WirelessPairingState.NeedsNotificationPermission -> KlickrTheme.colors.warning
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+
+            if (wirelessState is WirelessPairingState.NeedsNotificationPermission) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                ) {
+                    LoadableButton(
+                        text = stringResource(R.string.button_wireless_request_notifications),
+                        onClick = onRequestNotificationPermission,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedLoadableButton(
+                        text = stringResource(R.string.button_wireless_open_notification_settings),
+                        onClick = onOpenNotificationSettings,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+            ) {
+                if (isActiveDiscovery || isBusy) {
+                    OutlinedLoadableButton(
+                        text = stringResource(R.string.button_wireless_stop),
+                        onClick = onStopPairing,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    LoadableButton(
+                        text = stringResource(R.string.button_wireless_start),
+                        onClick = onStartPairing,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                OutlinedLoadableButton(
+                    text = stringResource(R.string.button_wireless_open_settings),
+                    onClick = onOpenWirelessSettings,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            TextInputField(
+                value = pairCode,
+                onValueChange = { pairCode = it },
+                label = stringResource(R.string.label_wireless_pair_code),
+                helperText = stringResource(R.string.helper_wireless_pair_code),
+                enabled = !isBusy,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                inputTransformation = InputTransformation.maxLengthReject(PAIRING_CODE_MAX_LENGTH),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+            ) {
+                LoadableButton(
+                    text = stringResource(R.string.button_wireless_pair_and_grant),
+                    onClick = { onPairAndGrant(pairCode) },
+                    enabled = pairCode.trim().length == PAIRING_CODE_MAX_LENGTH && !isConnectingOrGranting,
+                    loading = isPairing,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedLoadableButton(
+                    text = stringResource(R.string.button_wireless_grant_paired),
+                    onClick = onGrantAlreadyPaired,
+                    enabled = !isPairing,
+                    loading = isConnectingOrGranting,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (wirelessState !is WirelessPairingState.Idle) {
+                OutlinedLoadableButton(
+                    text = stringResource(R.string.button_wireless_reset),
+                    onClick = onReset,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdbCommandsCard(
+    commands: List<AdbGrantCommand>,
+    combinedCommands: String,
+    onCopyCommandClick: (label: String, command: String) -> Unit,
+) {
+    val copyAllLabel = stringResource(R.string.button_adb_copy_all)
+
+    ContentCard(
+        modifier = Modifier.fillMaxWidth(),
+        title = stringResource(R.string.title_adb_ashell_commands),
+        style = CardStyle.Outlined,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+            Text(
+                text = stringResource(R.string.desc_adb_ashell_commands),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            commands.forEachIndexed { index, item ->
+                if (index != 0) HorizontalFieldDivider()
+                val label = stringResource(item.labelRes)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xxs),
+                    ) {
+                        Text(
+                            text = label,
+                            style = KlickrTheme.typography.fieldTitle,
+                        )
+                        Text(
+                            text = item.command,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onCopyCommandClick(label, item.command) }) {
+                        Icon(
+                            painter = painterResource(DesignSystemR.drawable.ds_ic_copy_small),
+                            contentDescription = stringResource(R.string.content_desc_copy_adb_command),
+                        )
+                    }
+                }
+            }
+
+            if (commands.isNotEmpty()) {
+                IconTextButton(
+                    icon = DesignSystemR.drawable.ds_ic_copy,
+                    text = copyAllLabel,
+                    onClick = { onCopyCommandClick(copyAllLabel, combinedCommands) },
+                    style = IconTextButtonStyle.FilledTonal,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.message_hyperos_security_guidance),
+                style = MaterialTheme.typography.bodySmall,
+                color = KlickrTheme.colors.warning,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WirelessPairingState.toStatusText(): String =
+    when (this) {
+        WirelessPairingState.Idle -> stringResource(R.string.wireless_state_idle)
+        WirelessPairingState.NeedsNotificationPermission -> stringResource(R.string.wireless_state_needs_notifications)
+        WirelessPairingState.Discovering -> stringResource(R.string.wireless_state_discovering)
+        is WirelessPairingState.AwaitingPairCode -> stringResource(R.string.wireless_state_awaiting_code, host, port)
+        is WirelessPairingState.Pairing -> stringResource(R.string.wireless_state_pairing, host, port)
+        is WirelessPairingState.Connecting -> {
+            val endpointHost = host
+            val endpointPort = port
+            if (endpointHost != null && endpointPort != null) {
+                stringResource(R.string.wireless_state_connecting_endpoint, endpointHost, endpointPort)
+            } else {
+                stringResource(R.string.wireless_state_connecting)
+            }
+        }
+        WirelessPairingState.Granting -> stringResource(R.string.wireless_state_granting)
+        is WirelessPairingState.Succeeded -> stringResource(R.string.wireless_state_succeeded)
+        is WirelessPairingState.Failed -> message
+    }
+
+private fun Context.copyCommandToClipboard(label: String, command: String) {
+    getSystemService(ClipboardManager::class.java)
+        ?.setPrimaryClip(ClipData.newPlainText(label, command))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(this, R.string.toast_adb_command_copied, Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
 private fun SettingsSwitches(
     switches: List<SettingsUiState.Switch>,
     onSwitchClick: (SettingsSwitch) -> Unit,
@@ -233,6 +801,7 @@ private fun SettingsSwitches(
 }
 
 private val ContentMaxWidth = 800.dp
+private const val PAIRING_CODE_MAX_LENGTH = 6
 
 @ScreenPreviews
 @Composable
@@ -250,6 +819,18 @@ private fun SettingsPreview() {
                 ),
                 missingPermissionsCount = 1,
                 appVersion = "4.1.2 - PlayStore - com.buzbuz.smartautoclicker",
+                autoAccessibility = AutoAccessibilityUiState(
+                    isEnabled = true,
+                    hasWriteSecureSettingsPermission = false,
+                    packageName = "com.buzbuz.smartautoclicker",
+                    adbCommands = buildAdbGrantCommands("com.buzbuz.smartautoclicker"),
+                    shizukuStatus = ShizukuStatus.READY,
+                    wirelessState = WirelessPairingState.Failed(
+                        result = PrivilegeGrantResult.Failed("Sample error"),
+                        message = "Pairing failed",
+                        hyperOsGuidance = "Enable USB debugging (Security settings) and reboot.",
+                    ),
+                ),
             ),
             onNavigateUp = {},
             onSwitchClick = {},

@@ -29,6 +29,7 @@ import com.buzbuz.smartautoclicker.core.base.di.HiltCoroutineDispatchers.IO
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.ScenarioStartOptions
 import com.buzbuz.smartautoclicker.core.domain.SmartRepository
 import com.buzbuz.smartautoclicker.core.dumb.domain.IDumbRepository
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.usecase.RequestServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.common.qstile.domain.QSTileRepository
@@ -53,6 +54,7 @@ internal class QSTileLauncherViewModel @Inject constructor(
     private val smartRepository: SmartRepository,
     private val dumbRepository: IDumbRepository,
     private val settingsRepository: SettingsRepository,
+    private val autoAccessibilityEnabler: AutoAccessibilityEnabler,
 ) : ViewModel() {
 
     private val slot: Int? = savedStateHandle.get<Int>(EXTRA_TILE_SLOT)?.takeIf { it > 0 }
@@ -69,6 +71,13 @@ internal class QSTileLauncherViewModel @Inject constructor(
     val uiState: StateFlow<QSTileLauncherUiState> = _uiState.asStateFlow()
 
     fun startPermissionFlow(activity: ComponentActivity) {
+        if (settingsRepository.isAutoAccessibilityEnabled() &&
+            !qsTileRepository.isAccessibilityServiceStarted()
+        ) {
+            val result = autoAccessibilityEnabler.ensureEnabled()
+            Log.i(TAG, "Auto-accessibility reconnect before tile launch: $result")
+        }
+
         requestServicePermissions(
             activity = activity,
             isServiceRunning = { qsTileRepository.isAccessibilityServiceStarted() },

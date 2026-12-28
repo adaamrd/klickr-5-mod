@@ -59,6 +59,9 @@ internal class SettingsDataSource @Inject constructor(
         val KEY_SHOW_ON_LOCKSCREEN: Preferences.Key<Boolean> =
             booleanPreferencesKey("showOnLockScreen")
 
+        val KEY_IS_AUTO_ACCESSIBILITY_ENABLED: Preferences.Key<Boolean> =
+            booleanPreferencesKey("isAutoAccessibilityEnabled")
+
         val KEY_PRO_GRACE_REMINDER_DISMISSED_AT: Preferences.Key<Long> =
             longPreferencesKey("proGraceReminderDismissedAt")
 
@@ -130,6 +133,16 @@ internal class SettingsDataSource @Inject constructor(
     internal suspend fun toggleShowOnLockScreen() {
         dataStore.edit { preferences ->
             preferences[KEY_SHOW_ON_LOCKSCREEN] = !(preferences[KEY_SHOW_ON_LOCKSCREEN] ?: false)
+        }
+    }
+
+    internal fun isAutoAccessibilityEnabled(): Flow<Boolean> =
+        dataStore.data.map { preferences -> preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] ?: false }
+
+    internal suspend fun toggleAutoAccessibility() {
+        dataStore.edit { preferences ->
+            preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] =
+                !(preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] ?: false)
         }
     }
 }

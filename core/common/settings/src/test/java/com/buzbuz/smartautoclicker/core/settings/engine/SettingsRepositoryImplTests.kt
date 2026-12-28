@@ -41,6 +41,7 @@ class SettingsRepositoryImplTests {
     private val forceEntireScreenFlow = MutableStateFlow(false)
     private val showOnLockScreenFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
+    private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
 
     private val mockDataSource: SettingsDataSource = mockk(relaxed = true)
     private val mockSortDataSource: ScenarioSortSettingsDataSource = mockk()
@@ -55,6 +56,7 @@ class SettingsRepositoryImplTests {
         every { mockDataSource.isFilterScenarioUiEnabled() } returns MutableStateFlow(false)
         every { mockDataSource.isInputBlockWorkaroundEnabled() } returns inputBlockWorkaroundFlow
         every { mockDataSource.showOnLockScreen() } returns showOnLockScreenFlow
+        every { mockDataSource.isAutoAccessibilityEnabled() } returns autoAccessibilityEnabledFlow
         every { mockSortDataSource.getSortConfig() } returns emptyFlow()
 
         repository = SettingsRepositoryImpl(
@@ -117,5 +119,31 @@ class SettingsRepositoryImplTests {
         repository.toggleForceEntireScreenCapture()
 
         coVerify(exactly = 1) { mockDataSource.toggleForceEntireScreenCapture() }
+    }
+
+    @Test
+    fun `isAutoAccessibilityEnabled defaults to false`() {
+        assertFalse(repository.isAutoAccessibilityEnabled())
+    }
+
+    @Test
+    fun `isAutoAccessibilityEnabled reflects data source value`() {
+        autoAccessibilityEnabledFlow.value = true
+
+        assertTrue(repository.isAutoAccessibilityEnabled())
+    }
+
+    @Test
+    fun `isAutoAccessibilityEnabledFlow reflects data source value`() = runTest {
+        autoAccessibilityEnabledFlow.value = true
+
+        assertTrue(repository.isAutoAccessibilityEnabledFlow.first())
+    }
+
+    @Test
+    fun `toggleAutoAccessibility toggles data source`() {
+        repository.toggleAutoAccessibility()
+
+        coVerify(exactly = 1) { mockDataSource.toggleAutoAccessibility() }
     }
 }

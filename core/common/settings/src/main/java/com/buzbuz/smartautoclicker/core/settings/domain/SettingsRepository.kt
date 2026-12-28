@@ -52,6 +52,11 @@ interface SettingsRepository {
     fun showOnLockScreen(): Boolean
     fun toggleShowOnLockScreenFlow()
 
+    /** Allows to automatically re-enable the accessibility service via WRITE_SECURE_SETTINGS. False by default. */
+    val isAutoAccessibilityEnabledFlow: Flow<Boolean>
+    fun isAutoAccessibilityEnabled(): Boolean
+    fun toggleAutoAccessibility()
+
 
     /** Time when the user dismissed the reminder of the Pro purchase grace period, in epoch ms. 0 if never. */
     val proGraceReminderDismissedAtMs: Flow<Long>

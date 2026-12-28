@@ -17,6 +17,7 @@
 package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 
 import androidx.activity.ComponentActivity
@@ -24,10 +25,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProCheckState
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiState
@@ -35,6 +44,7 @@ import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.isPurchaseMi
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.toPurchaseInfoText
 
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,17 +60,29 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val qualityRepository: QualityRepository,
     private val revenueRepository: IRevenueRepository,
     private val settingsRepository: SettingsRepository,
     private val servicePermissions: ServicePermissionsUseCase,
+    private val autoAccessibilityEnabler: AutoAccessibilityEnabler,
+    private val shizukuGranter: ShizukuPrivilegeGranter,
+    private val wirelessGranter: WirelessAdbPrivilegeGranter,
     appVersionProvider: AppVersionProvider,
 ) : ViewModel() {
 
     private val appVersion: String = appVersionProvider.getAppVersion()
+    private val packageName: String = context.packageName
+    private val adbCommands: List<AdbGrantCommand> = buildAdbGrantCommands(packageName)
 
     private val missingPermissionsCount: MutableStateFlow<Int> =
         MutableStateFlow(countMissingPermissions())
+
+    private val hasWriteSecureSettings: MutableStateFlow<Boolean> =
+        MutableStateFlow(autoAccessibilityEnabler.hasWriteSecureSettingsPermission())
+
+    private val autoAccessibilityActionState: MutableStateFlow<AutoAccessibilityActionState> =
+        MutableStateFlow(AutoAccessibilityActionState())
 
     private val switches: Flow<List<SettingsUiState.Switch>> =
         combine(
@@ -77,9 +99,36 @@ class SettingsViewModel @Inject constructor(
             else ProFieldUiState(status = status, check = check.stateFor(status))
         }
 
+    private val autoAccessibilityUiState: Flow<AutoAccessibilityUiState> =
+        combine(
+            settingsRepository.isAutoAccessibilityEnabledFlow,
+            hasWriteSecureSettings,
+            shizukuGranter.status,
+            wirelessGranter.state,
+            autoAccessibilityActionState,
+        ) { isEnabled, writeSecureGranted, shizukuStatus, wirelessState, actionState ->
+            AutoAccessibilityUiState(
+                isEnabled = isEnabled,
+                hasWriteSecureSettingsPermission = writeSecureGranted,
+                packageName = packageName,
+                adbCommands = adbCommands,
+                shizukuStatus = shizukuStatus,
+                isShizukuGranting = actionState.isShizukuGranting,
+                wirelessState = wirelessState,
+                feedback = actionState.feedback,
+            )
+        }
+
     init {
         viewModelScope.launch {
             revenueRepository.proStatus.collect { status -> proCheck.update { check -> check.resetFor(status) } }
+        }
+        viewModelScope.launch {
+            wirelessGranter.state.collect { state ->
+                if (state is WirelessPairingState.Succeeded) {
+                    refreshPermissions()
+                }
+            }
         }
     }
 
@@ -90,13 +139,15 @@ class SettingsViewModel @Inject constructor(
             revenueRepository.isPrivacySettingRequired,
             proField,
             missingPermissionsCount,
-        ) { switchItems, isPrivacySettingRequired, pro, missingPermissions ->
+            autoAccessibilityUiState,
+        ) { switchItems, isPrivacySettingRequired, pro, missingPermissions, autoAccessibility ->
             SettingsUiState(
                 switches = switchItems,
                 showPrivacySettings = isPrivacySettingRequired,
                 pro = pro,
                 missingPermissionsCount = missingPermissions,
                 appVersion = appVersion,
+                autoAccessibility = autoAccessibility,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -115,9 +166,164 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun onAutoAccessibilityToggle(enabled: Boolean) {
+        settingsRepository.toggleAutoAccessibility()
+        if (enabled) {
+            reconnectAccessibilityNow()
+        }
+    }
+
+    fun reconnectAccessibilityNow() {
+        val result = autoAccessibilityEnabler.ensureEnabled()
+        autoAccessibilityActionState.update { it.copy(feedback = result.toFeedback()) }
+        refreshPermissions()
+    }
+
+    fun refreshShizukuStatus() {
+        shizukuGranter.refreshStatus()
+    }
+
+    fun openShizuku() {
+        if (!shizukuGranter.openShizuku()) {
+            autoAccessibilityActionState.update {
+                it.copy(
+                    feedback = AutoAccessibilityFeedback(
+                        message = "Could not open Shizuku. Make sure it is installed.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                )
+            }
+        }
+    }
+
+    fun grantViaShizuku() {
+        val status = shizukuGranter.refreshStatus()
+        when (status) {
+            ShizukuStatus.NOT_INSTALLED -> {
+                val opened = shizukuGranter.openShizuku()
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = if (opened) {
+                                "Opening Shizuku..."
+                            } else {
+                                "Shizuku is not installed."
+                            },
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                }
+                return
+            }
+
+            ShizukuStatus.NOT_RUNNING -> {
+                val opened = shizukuGranter.openShizuku()
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = if (opened) {
+                                "Open Shizuku and start the service first."
+                            } else {
+                                "Shizuku is installed but not running."
+                            },
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                }
+                return
+            }
+
+            ShizukuStatus.PERMISSION_REQUIRED,
+            ShizukuStatus.READY -> Unit
+        }
+
+        if (autoAccessibilityActionState.value.isShizukuGranting) return
+        autoAccessibilityActionState.update { it.copy(isShizukuGranting = true) }
+
+        viewModelScope.launch {
+            try {
+                val result = shizukuGranter.grantPrivileges()
+                handlePrivilegeGrantResult(result, source = "Shizuku")
+            } finally {
+                autoAccessibilityActionState.update { it.copy(isShizukuGranting = false) }
+                refreshPermissions()
+            }
+        }
+    }
+
+    fun startWirelessPairing() {
+        wirelessGranter.startPairingFlow()
+    }
+
+    fun stopWirelessPairing() {
+        wirelessGranter.stopPairingFlow()
+    }
+
+    fun pairAndGrantWireless(pairCode: String, pairingPortOverride: Int? = null) {
+        val sanitizedCode = pairCode.filterNot(Char::isWhitespace)
+        if (sanitizedCode.length != PAIRING_CODE_LENGTH || !sanitizedCode.all(Char::isDigit)) {
+            autoAccessibilityActionState.update {
+                it.copy(
+                    feedback = AutoAccessibilityFeedback(
+                        message = "Enter a valid 6-digit Wireless debugging pairing code.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val result = wirelessGranter.pairAndGrant(sanitizedCode, pairingPortOverride)
+            handlePrivilegeGrantResult(result, source = "Wireless ADB")
+            refreshPermissions()
+        }
+    }
+
+    fun grantWirelessAlreadyPaired() {
+        viewModelScope.launch {
+            val result = wirelessGranter.grantWithPairedConnection()
+            handlePrivilegeGrantResult(result, source = "Wireless ADB")
+            refreshPermissions()
+        }
+    }
+
+    fun openWirelessDebuggingSettings() {
+        if (!wirelessGranter.openWirelessDebuggingSettings()) {
+            autoAccessibilityActionState.update {
+                it.copy(
+                    feedback = AutoAccessibilityFeedback(
+                        message = "Could not open Wireless debugging settings.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                )
+            }
+        }
+    }
+
+    fun openNotificationSettings() {
+        if (!wirelessGranter.openNotificationSettings()) {
+            autoAccessibilityActionState.update {
+                it.copy(
+                    feedback = AutoAccessibilityFeedback(
+                        message = "Could not open notification settings.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                )
+            }
+        }
+    }
+
+    fun resetWirelessPairing() {
+        wirelessGranter.resetState()
+        autoAccessibilityActionState.update { it.copy(feedback = null) }
+    }
+
     /** The user may come back from the permissions screen or the settings of the device. */
     fun refreshPermissions() {
         missingPermissionsCount.value = countMissingPermissions()
+        hasWriteSecureSettings.value = autoAccessibilityEnabler.hasWriteSecureSettingsPermission()
+        shizukuGranter.refreshStatus()
     }
 
     fun showPrivacySettings(activity: Activity) {
@@ -150,6 +356,122 @@ class SettingsViewModel @Inject constructor(
         qualityRepository.startTroubleshootingUiFlow(activity)
     }
 
+    private fun handlePrivilegeGrantResult(result: PrivilegeGrantResult, source: String) {
+        when (result) {
+            is PrivilegeGrantResult.Success -> {
+                if (settingsRepository.isAutoAccessibilityEnabled()) {
+                    val enableResult = autoAccessibilityEnabler.ensureEnabled()
+                    autoAccessibilityActionState.update { it.copy(feedback = enableResult.toFeedback()) }
+                } else {
+                    autoAccessibilityActionState.update {
+                        it.copy(
+                            feedback = AutoAccessibilityFeedback(
+                                message = "Permissions granted via $source.",
+                                tone = FeedbackTone.SUCCESS,
+                            )
+                        )
+                    }
+                }
+            }
+
+            PrivilegeGrantResult.ShizukuNotInstalled ->
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = "Shizuku is not installed.",
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                }
+
+            PrivilegeGrantResult.ShizukuNotRunning ->
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = "Shizuku is installed but not running.",
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                }
+
+            PrivilegeGrantResult.ShizukuPermissionDenied ->
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = "Shizuku permission was denied.",
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                }
+
+            PrivilegeGrantResult.NotificationPermissionDenied ->
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = "Notification permission is required for the pairing prompt. Allow notifications or enter the 6-digit code in-app.",
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                }
+
+            is PrivilegeGrantResult.HyperOsSecurityBlocked ->
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = "Blocked by HyperOS security ($source).",
+                            tone = FeedbackTone.ERROR,
+                            hyperOsGuidance = result.guidance,
+                        )
+                    )
+                }
+
+            is PrivilegeGrantResult.Failed ->
+                autoAccessibilityActionState.update {
+                    it.copy(
+                        feedback = AutoAccessibilityFeedback(
+                            message = "$source failed: ${result.message}",
+                            tone = FeedbackTone.ERROR,
+                        )
+                    )
+                }
+        }
+    }
+
+    private fun AutoAccessibilityEnableResult.toFeedback(): AutoAccessibilityFeedback =
+        when (this) {
+            AutoAccessibilityEnableResult.Enabled ->
+                AutoAccessibilityFeedback(
+                    message = "Accessibility service enabled.",
+                    tone = FeedbackTone.SUCCESS,
+                )
+
+            AutoAccessibilityEnableResult.AlreadyEnabled ->
+                AutoAccessibilityFeedback(
+                    message = "Accessibility service is already enabled.",
+                    tone = FeedbackTone.INFO,
+                )
+
+            AutoAccessibilityEnableResult.PermissionMissing ->
+                AutoAccessibilityFeedback(
+                    message = "WRITE_SECURE_SETTINGS is not granted yet. Use Shizuku, Wireless Debugging, or aShell You / ADB below.",
+                    tone = FeedbackTone.WARNING,
+                )
+
+            is AutoAccessibilityEnableResult.HyperOsSecurityBlocked ->
+                AutoAccessibilityFeedback(
+                    message = errorMessage?.let { "Blocked by HyperOS security: $it" }
+                        ?: "Blocked by HyperOS security settings.",
+                    tone = FeedbackTone.ERROR,
+                    hyperOsGuidance = guidance,
+                )
+
+            is AutoAccessibilityEnableResult.Failed ->
+                AutoAccessibilityFeedback(
+                    message = "Failed to enable accessibility service: $message",
+                    tone = FeedbackTone.ERROR,
+                )
+        }
+
     private fun countMissingPermissions(): Int =
         servicePermissions.getStates().count { !it.isGranted }
 
@@ -170,6 +492,29 @@ class SettingsViewModel @Inject constructor(
             SettingsSwitch.INPUT_BLOCK_WORKAROUND -> settingsRepository.isInputBlockWorkaroundEnabledFlow
         }
 }
+
+internal fun buildAdbGrantCommands(packageName: String): List<AdbGrantCommand> =
+    listOf(
+        AdbGrantCommand(
+            labelRes = R.string.label_adb_cmd_secure_settings,
+            command = "pm grant $packageName android.permission.WRITE_SECURE_SETTINGS",
+        ),
+        AdbGrantCommand(
+            labelRes = R.string.label_adb_cmd_restricted_settings,
+            command = "appops set $packageName ACCESS_RESTRICTED_SETTINGS allow",
+        ),
+        AdbGrantCommand(
+            labelRes = R.string.label_adb_cmd_background,
+            command = "appops set $packageName RUN_ANY_IN_BACKGROUND allow",
+        ),
+    )
+
+private data class AutoAccessibilityActionState(
+    val isShizukuGranting: Boolean = false,
+    val feedback: AutoAccessibilityFeedback? = null,
+)
+
+private const val PAIRING_CODE_LENGTH = 6
 
 /**
  * The last "check again" request.

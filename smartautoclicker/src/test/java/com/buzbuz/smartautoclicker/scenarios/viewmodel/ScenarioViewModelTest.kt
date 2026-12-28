@@ -21,6 +21,8 @@ import android.content.Intent
 
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.LocalAccessibilityService
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.LocalAccessibilityServiceConnection
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.usecase.RequestServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
@@ -61,6 +63,7 @@ class ScenarioViewModelTest {
     private val mockServiceConnection: LocalAccessibilityServiceConnection = mockk()
     private val mockStartScenario: StartScenarioUseCase = mockk()
     private val mockTutorialRepository: TutorialRepository = mockk()
+    private val mockAutoAccessibilityEnabler: AutoAccessibilityEnabler = mockk(relaxed = true)
 
     private lateinit var viewModel: ScenarioViewModel
 
@@ -70,6 +73,8 @@ class ScenarioViewModelTest {
 
         every { mockRevenueRepository.userConsentState } returns userConsentStateFlow
         every { mockServiceConnection.getLocalService() } returns mockLocalService
+        every { mockServiceConnection.isServiceStarted() } returns false
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
         every { mockTutorialRepository.isTutorialStarted() } returns false
 
         viewModel = ScenarioViewModel(
@@ -80,6 +85,7 @@ class ScenarioViewModelTest {
             serviceConnection = mockServiceConnection,
             startScenario = mockStartScenario,
             tutorialRepository = mockTutorialRepository,
+            autoAccessibilityEnabler = mockAutoAccessibilityEnabler,
         )
     }
 
@@ -161,6 +167,38 @@ class ScenarioViewModelTest {
         viewModel.stopScenario()
 
         verify(exactly = 0) { mockLocalService.stopScenario() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded enables service when toggle is on and service is stopped`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockServiceConnection.isServiceStarted() } returns false
+        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns AutoAccessibilityEnableResult.Enabled
+
+        val result = viewModel.autoReconnectAccessibilityIfNeeded()
+
+        assertEquals(AutoAccessibilityEnableResult.Enabled, result)
+        verify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded skips when service is already started`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockServiceConnection.isServiceStarted() } returns true
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded skips when toggle is disabled`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
+        every { mockServiceConnection.isServiceStarted() } returns false
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
     }
 }
 

@@ -87,6 +87,20 @@ class SettingsDataSourceTests {
     }
 
     @Test
+    fun autoAccessibility_defaultFalse() = runTest {
+        assertFalse(dataSource.isAutoAccessibilityEnabled().first())
+    }
+
+    @Test
+    fun toggleAutoAccessibility_twice() = runTest {
+        dataSource.toggleAutoAccessibility()
+        assertTrue(dataSource.isAutoAccessibilityEnabled().first())
+
+        dataSource.toggleAutoAccessibility()
+        assertFalse(dataSource.isAutoAccessibilityEnabled().first())
+    }
+
+    @Test
     fun forceEntireScreen_defaultFalseOnApi29() = runTest {
         assertFalse(dataSource.isEntireScreenCaptureForced().first())
     }
@@ -124,6 +138,7 @@ class SettingsDataSourceTests {
         every { mockDataSource.isFilterScenarioUiEnabled() } returns emptyFlow()
         every { mockDataSource.isInputBlockWorkaroundEnabled() } returns emptyFlow()
         every { mockDataSource.showOnLockScreen() } returns emptyFlow()
+        every { mockDataSource.isAutoAccessibilityEnabled() } returns emptyFlow()
         every { mockSortDataSource.getSortConfig() } returns emptyFlow()
 
         val repository = SettingsRepositoryImpl(

@@ -23,6 +23,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.SavedStateHandle
 
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.ScenarioStartOptions
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.usecase.RequestServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.core.domain.SmartRepository
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
@@ -39,6 +40,7 @@ import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -74,6 +76,7 @@ class QSTileLauncherViewModelTest {
     private val mockSmartRepository: SmartRepository = mockk()
     private val mockDumbRepository: IDumbRepository = mockk()
     private val mockSettingsRepository: SettingsRepository = mockk()
+    private val mockAutoAccessibilityEnabler: AutoAccessibilityEnabler = mockk(relaxed = true)
 
     private val onAllGranted = slot<() -> Unit>()
     private val onMandatoryDenied = slot<(() -> Unit)?>()
@@ -81,6 +84,7 @@ class QSTileLauncherViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
         every {
             mockRequestServicePermissions(any(), any(), capture(onAllGranted), captureNullable(onMandatoryDenied))
         } just runs
@@ -102,6 +106,7 @@ class QSTileLauncherViewModelTest {
             smartRepository = mockSmartRepository,
             dumbRepository = mockDumbRepository,
             settingsRepository = mockSettingsRepository,
+            autoAccessibilityEnabler = mockAutoAccessibilityEnabler,
         )
 
     @Test
@@ -346,6 +351,40 @@ class QSTileLauncherViewModelTest {
         viewModel.onUnsupportedDeviceDialogDismissed()
 
         assertEquals(QSTileLauncherUiState.Finished, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `auto accessibility reconnect runs before permission flow when enabled and service stopped`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
+        val activity: ComponentActivity = mockk()
+
+        createViewModel().startPermissionFlow(activity)
+
+        verifyOrder {
+            mockAutoAccessibilityEnabler.ensureEnabled()
+            mockRequestServicePermissions(activity, any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `auto accessibility reconnect is skipped when service is already running`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockQsTileRepository.isAccessibilityServiceStarted() } returns true
+
+        createViewModel().startPermissionFlow(mockk())
+
+        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+    }
+
+    @Test
+    fun `auto accessibility reconnect is skipped when setting is disabled`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
+        every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
+
+        createViewModel().startPermissionFlow(mockk())
+
+        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
     }
 
     private fun binding(isSmart: Boolean, autoStart: Boolean = false, hideOverlay: Boolean = false): TileBinding =

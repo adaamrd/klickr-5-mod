@@ -17,10 +17,19 @@
 package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import android.app.Activity
+import android.content.Context
 
 import androidx.activity.ComponentActivity
 
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.HYPEROS_SECURITY_GUIDANCE
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProDiagnostics
@@ -71,13 +80,20 @@ class SettingsViewModelTest {
     private val legacyActionUiFlow = MutableStateFlow(false)
     private val legacyNotificationUiFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
+    private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
+    private val shizukuStatusFlow = MutableStateFlow(ShizukuStatus.NOT_INSTALLED)
+    private val wirelessStateFlow = MutableStateFlow<WirelessPairingState>(WirelessPairingState.Idle)
     private val privacySettingRequiredFlow = MutableStateFlow(false)
     private val proStatusFlow = MutableStateFlow<ProStatus>(ProStatus.NotPurchased(PRICE))
 
+    private val mockContext: Context = mockk(relaxed = true)
     private val mockQualityRepository: QualityRepository = mockk(relaxed = true)
     private val mockRevenueRepository: IRevenueRepository = mockk(relaxed = true)
     private val mockSettingsRepository: SettingsRepository = mockk(relaxed = true)
     private val mockServicePermissions: ServicePermissionsUseCase = mockk()
+    private val mockAutoAccessibilityEnabler: AutoAccessibilityEnabler = mockk(relaxed = true)
+    private val mockShizukuGranter: ShizukuPrivilegeGranter = mockk(relaxed = true)
+    private val mockWirelessGranter: WirelessAdbPrivilegeGranter = mockk(relaxed = true)
     private val mockAppVersionProvider: AppVersionProvider = mockk()
 
     private lateinit var viewModel: SettingsViewModel
@@ -88,12 +104,20 @@ class SettingsViewModelTest {
         mockkStatic(::isImpactedByInputBlock)
         every { isImpactedByInputBlock() } returns false
 
+        every { mockContext.packageName } returns PACKAGE_NAME
         every { mockSettingsRepository.isFilterScenarioUiEnabledFlow } returns filterScenarioUiFlow
         every { mockSettingsRepository.isEntireScreenCaptureForcedFlow } returns entireScreenCaptureForcedFlow
         every { mockSettingsRepository.showOnLockScreenFlow } returns showOnLockScreenFlow
         every { mockSettingsRepository.isLegacyActionUiEnabledFlow } returns legacyActionUiFlow
         every { mockSettingsRepository.isLegacyNotificationUiEnabledFlow } returns legacyNotificationUiFlow
         every { mockSettingsRepository.isInputBlockWorkaroundEnabledFlow } returns inputBlockWorkaroundFlow
+        every { mockSettingsRepository.isAutoAccessibilityEnabledFlow } returns autoAccessibilityEnabledFlow
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } answers { autoAccessibilityEnabledFlow.value }
+        every { mockShizukuGranter.status } returns shizukuStatusFlow
+        every { mockShizukuGranter.refreshStatus() } answers { shizukuStatusFlow.value }
+        every { mockWirelessGranter.state } returns wirelessStateFlow
+        every { mockAutoAccessibilityEnabler.hasWriteSecureSettingsPermission() } returns false
+        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns AutoAccessibilityEnableResult.PermissionMissing
         every { mockRevenueRepository.isPrivacySettingRequired } returns privacySettingRequiredFlow
         every { mockRevenueRepository.proStatus } returns proStatusFlow
         mockPermissionsStates(ServicePermission.entries.map { ServicePermissionState(it, isGranted = true) })
@@ -387,12 +411,156 @@ class SettingsViewModelTest {
         assertEquals(APP_VERSION, requireUiState().appVersion)
     }
 
+    @Test
+    fun `adb commands use runtime context packageName`() = runTest {
+        collectUiState()
+
+        val commands = requireUiState().autoAccessibility.adbCommands.map { it.command }
+        assertEquals(
+            listOf(
+                "pm grant $PACKAGE_NAME android.permission.WRITE_SECURE_SETTINGS",
+                "appops set $PACKAGE_NAME ACCESS_RESTRICTED_SETTINGS allow",
+                "appops set $PACKAGE_NAME RUN_ANY_IN_BACKGROUND allow",
+            ),
+            commands,
+        )
+    }
+
+    @Test
+    fun `onAutoAccessibilityToggle true toggles setting and triggers reconnect`() = runTest {
+        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns AutoAccessibilityEnableResult.Enabled
+        collectUiState()
+
+        viewModel.onAutoAccessibilityToggle(true)
+
+        verify(exactly = 1) { mockSettingsRepository.toggleAutoAccessibility() }
+        verify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+    }
+
+    @Test
+    fun `onAutoAccessibilityToggle false toggles setting without triggering reconnect`() = runTest {
+        collectUiState()
+
+        viewModel.onAutoAccessibilityToggle(false)
+
+        verify(exactly = 1) { mockSettingsRepository.toggleAutoAccessibility() }
+        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+    }
+
+    @Test
+    fun `reconnectAccessibilityNow surfaces HyperOS guidance when blocked`() = runTest {
+        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns
+            AutoAccessibilityEnableResult.HyperOsSecurityBlocked(
+                guidance = HYPEROS_SECURITY_GUIDANCE,
+                errorMessage = "denied",
+            )
+        collectUiState()
+
+        viewModel.reconnectAccessibilityNow()
+
+        val feedback = requireUiState().autoAccessibility.feedback
+        assertEquals(FeedbackTone.ERROR, feedback?.tone)
+        assertEquals(HYPEROS_SECURITY_GUIDANCE, feedback?.hyperOsGuidance)
+    }
+
+    @Test
+    fun `refreshPermissions updates write secure settings and shizuku status`() = runTest {
+        collectUiState()
+        assertFalse(requireUiState().autoAccessibility.hasWriteSecureSettingsPermission)
+
+        every { mockAutoAccessibilityEnabler.hasWriteSecureSettingsPermission() } returns true
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        viewModel.refreshPermissions()
+
+        assertTrue(requireUiState().autoAccessibility.hasWriteSecureSettingsPermission)
+        assertEquals(ShizukuStatus.READY, requireUiState().autoAccessibility.shizukuStatus)
+        verify(atLeast = 1) { mockShizukuGranter.refreshStatus() }
+    }
+
+    @Test
+    fun `grantViaShizuku opens Shizuku when not installed`() = runTest {
+        shizukuStatusFlow.value = ShizukuStatus.NOT_INSTALLED
+        every { mockShizukuGranter.openShizuku() } returns true
+        collectUiState()
+
+        viewModel.grantViaShizuku()
+
+        verify(exactly = 1) { mockShizukuGranter.openShizuku() }
+        coVerify(exactly = 0) { mockShizukuGranter.grantPrivileges() }
+    }
+
+    @Test
+    fun `grantViaShizuku grants and surfaces HyperOS guidance when blocked`() = runTest {
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        coEvery { mockShizukuGranter.grantPrivileges() } returns
+            PrivilegeGrantResult.HyperOsSecurityBlocked(guidance = HYPEROS_SECURITY_GUIDANCE)
+        collectUiState()
+
+        viewModel.grantViaShizuku()
+
+        val feedback = requireUiState().autoAccessibility.feedback
+        assertEquals(FeedbackTone.ERROR, feedback?.tone)
+        assertEquals(HYPEROS_SECURITY_GUIDANCE, feedback?.hyperOsGuidance)
+        assertFalse(requireUiState().autoAccessibility.isShizukuGranting)
+    }
+
+    @Test
+    fun `pairAndGrantWireless validates 6-digit code and strips whitespace`() = runTest {
+        coEvery { mockWirelessGranter.pairAndGrant("123456", null) } returns PrivilegeGrantResult.Success()
+        collectUiState()
+
+        viewModel.pairAndGrantWireless("12ab")
+        coVerify(exactly = 0) { mockWirelessGranter.pairAndGrant(any(), any()) }
+        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+
+        viewModel.pairAndGrantWireless("123 456")
+        coVerify(exactly = 1) { mockWirelessGranter.pairAndGrant("123456", null) }
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+    }
+
+    @Test
+    fun `wireless succeeded state refreshes write secure settings permission`() = runTest {
+        collectUiState()
+        assertFalse(requireUiState().autoAccessibility.hasWriteSecureSettingsPermission)
+
+        every { mockAutoAccessibilityEnabler.hasWriteSecureSettingsPermission() } returns true
+        wirelessStateFlow.value = WirelessPairingState.Succeeded(PrivilegeGrantResult.Success())
+
+        assertTrue(requireUiState().autoAccessibility.hasWriteSecureSettingsPermission)
+    }
+
+    @Test
+    fun `wireless controls delegate to wireless granter`() {
+        every { mockWirelessGranter.openWirelessDebuggingSettings() } returns true
+        every { mockWirelessGranter.openNotificationSettings() } returns true
+        coEvery { mockWirelessGranter.grantWithPairedConnection() } returns PrivilegeGrantResult.Success()
+
+        viewModel.startWirelessPairing()
+        viewModel.stopWirelessPairing()
+        viewModel.openWirelessDebuggingSettings()
+        viewModel.openNotificationSettings()
+        viewModel.grantWirelessAlreadyPaired()
+        viewModel.resetWirelessPairing()
+
+        verify(exactly = 1) { mockWirelessGranter.startPairingFlow() }
+        verify(exactly = 1) { mockWirelessGranter.stopPairingFlow() }
+        verify(exactly = 1) { mockWirelessGranter.openWirelessDebuggingSettings() }
+        verify(exactly = 1) { mockWirelessGranter.openNotificationSettings() }
+        coVerify(exactly = 1) { mockWirelessGranter.grantWithPairedConnection() }
+        verify(exactly = 1) { mockWirelessGranter.resetState() }
+    }
+
     private fun createViewModel(): SettingsViewModel =
         SettingsViewModel(
+            context = mockContext,
             qualityRepository = mockQualityRepository,
             revenueRepository = mockRevenueRepository,
             settingsRepository = mockSettingsRepository,
             servicePermissions = mockServicePermissions,
+            autoAccessibilityEnabler = mockAutoAccessibilityEnabler,
+            shizukuGranter = mockShizukuGranter,
+            wirelessGranter = mockWirelessGranter,
             appVersionProvider = mockAppVersionProvider,
         )
 
@@ -408,7 +576,8 @@ class SettingsViewModelTest {
         checkNotNull(viewModel.uiState.value)
 
     private companion object {
-        const val APP_VERSION = "1.2.3 - FDroid - com.buzbuz.smartautoclicker"
+        const val PACKAGE_NAME = "com.buzbuz.smartautoclicker.debug"
+        const val APP_VERSION = "1.2.3 - FDroid - $PACKAGE_NAME"
         const val PRICE = "4.99 €"
         val PURCHASE = ProPurchase(orderId = "GPA.1234", purchaseTimeMs = 1_000L)
         val GRACE_PERIOD = ProStatus.GracePeriod(

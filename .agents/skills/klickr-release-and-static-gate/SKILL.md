@@ -1,56 +1,72 @@
 ---
 name: klickr-release-and-static-gate
-description: Single-Gradle-Owner verification, R8 Release build (fDroid arm64-v8a), static_gate.py, 16 KB ELF/APK alignment, DT_NEEDED audit, V2/V3 signing via ORG_GRADLE_PROJECT env vars, and Drive + harness delivery for Klick'r 5.0.0-beta01 on Poco F6 (Android 16).
+description: Single-Gradle-Owner verification, compile-first Kotlin/test/lint gates, static_gate.py, GitHub Actions signed R8 release handoff, and optional local/Colab signing + 16 KB ELF/APK alignment and DT_NEEDED audit for Klick'r 5.0.0-beta01 on Poco F6 (Android 16).
 ---
 
 # Klick'r Release & Static Gate (Verifier ONLY)
 
 ## Trigger Scope
-- **Use when:** Running `scripts/static_gate.py`, module unit tests, Gradle Lint (`lintFDroidDebug`) on modified modules, `assembleFDroidRelease`, `16 KB` / `DT_NEEDED` binary checks, APK signing, or copying verified builds and harness files to Drive.
+- **Use when:** Running `scripts/static_gate.py`, compile-first checks, module unit tests, Gradle Lint (`lintFDroidDebug`), preparing a phase handoff for GitHub Actions (`build-mod-release.yml`), or (when a local keystore exists) building/signing `assembleFDroidRelease` and verifying `16 KB` / `DT_NEEDED` / `apksigner`.
 - **Do NOT use when:** Writing feature code, refactoring UI, or editing C++ (Builders must NEVER run `./gradlew`).
 
 ## Ownership & Locks
-- **Read/Verify:** Whole repo + `/content/klickr-5-mod/out/` + `/content/drive/MyDrive/Klickr_5_Mod_Builds/` + `/content/drive/MyDrive/Klickr_5_Mod_Backup/harness/`.
-- **Forbidden:** Mutating feature logic during a verification pass; leaving `.jks` / `.keystore` / `keystore.env` inside `/content/klickr-5-mod/src`; committing `local.properties`; echoing passwords; pushing to GitHub.
+- **Read/Verify:** Current repository root (and `out/` / Drive only when running locally in Colab).
+- **Forbidden:** Mutating feature logic during a verification pass; editing `build-logic/` without explicit approval; leaving `.jks` / `.keystore` / `.jks.asc` / `keystore.env` inside the repo; committing `local.properties`; echoing passwords; force-pushing or pushing to `Nain57/Smart-AutoClicker`.
 
 ## Mandatory Gotchas
-1. **JDK 21 Container Warning Fix (REQUIRED):** Always run `export JAVA_TOOL_OPTIONS="-Xlog:os+container=error"` before `./gradlew` so `jlink --version` does not break AGP `JdkImageTransform`.
-2. **No Debug Illusion:** `assembleFDroidDebug` skips R8 and will miss `KotlinReflectionInternalError`, AIDL/Shizuku `UserService` stripping, and Conscrypt/BouncyCastle keep rules. Always finish each phase with `assembleFDroidRelease`.
-3. **ABI Filter Mandatory:** Always pass `-PabiFilters=arm64-v8a` so OpenCV/NCNN compiles only for Poco F6.
-4. **Safe Keystore & Signing (`set +x` + `trap`):** Use the persistent keystore at `/content/klickr-5-mod/keystore/klickr-mod.jks` (config in `/content/klickr-5-mod/keystore/keystore.env`, backed up to Drive). NEVER pass passwords via `-P` CLI flags (they leak to `ps`); export `ORG_GRADLE_PROJECT_signingStorePassword`, `ORG_GRADLE_PROJECT_signingKeyAlias`, and `ORG_GRADLE_PROJECT_signingKeyPassword` with `set +x`. Because `smartautoclicker/build.gradle.kts:97` hardcodes `./smartautoclicker.jks`, create a temporary symlink guarded by `trap 'rm -f smartautoclicker/smartautoclicker.jks' EXIT` and never edit `signingConfigs`.
-5. **ALL `.so` 16 KB Check (`S2.3` & `S4.1`):** Every `.so` inside `lib/arm64-v8a/` MUST have ELF `LOAD` alignment `>= 0x4000` (`16384`) — explicitly including `libconscrypt_jni.so`, `libspake2.so` (if `libadb-android:3.1.1` fallback is used), `libomp.so`, `libopencv_*`, `libncnn.so`, and `libsmartautoclicker.so`.
-6. **OpenMP `DT_NEEDED` Guardrail (`S4.1`):** When `NCNN_OPENMP=ON`, `readelf -d` MUST verify every non-system library in `DT_NEEDED` (especially `libomp.so`) is either packaged inside `lib/arm64-v8a/` in the APK AND `0x4000`-aligned, OR statically linked (`-static-openmp`) so runtime `dlopen` never fails.
+1. **Safe Toolchain Init (REQUIRED):** Always run `[ -f /etc/profile.d/android-sdk.sh ] && source /etc/profile.d/android-sdk.sh` (never bare `source` under `set -e` in case `/etc/profile.d/android-sdk.sh` was not created) and `export JAVA_TOOL_OPTIONS="-Xlog:os+container=error"` before `./gradlew`. If SDK/JDK is missing on a fresh Remote Agent VM, run `bash scripts/setup_remote_env.sh`.
+2. **Compile-First & Cache Protection:** Always run `compileFDroidDebugKotlin` on modified modules BEFORE `testFDroidDebugUnitTest` or `lintFDroidDebug`. Never run `:smartautoclicker:lintFDroidDebug` inside intermediate fix loops—run it once at phase end (or defer to CI `run_lint=true`). Never edit `build-logic/` (invalidates the entire 30+ module cache); exclude conflicting deps inside the affected module's `build.gradle.kts`.
+3. **ABI Filter Mandatory:** Always pass `-PabiFilters=arm64-v8a` on compile, test, lint, and release commands so OpenCV/NCNN targets Poco F6 only.
+4. **No Debug Illusion:** `assembleFDroidDebug` skips R8 and will miss reflection, AIDL/Shizuku, and ProGuard keep issues. Every shipped phase MUST pass `assembleFDroidRelease -PabiFilters=arm64-v8a` + `static_gate.py --apk`.
+5. **ALL `.so` 16 KB & `DT_NEEDED` Guardrail (`S4.1`):** Every `.so` inside `lib/arm64-v8a/` MUST have ELF `LOAD` alignment `>= 0x4000` (`16384`). When `NCNN_OPENMP=ON`, every non-system `DT_NEEDED` lib (especially `libomp.so`) MUST be packaged inside `lib/arm64-v8a/` AND `0x4000`-aligned, OR statically linked (`-static-openmp`).
 
 ## Verification Gate Commands (Execute in Order)
 ```bash
+set -euo pipefail
 set +x
-source /etc/profile.d/android-sdk.sh
+[ -f /etc/profile.d/android-sdk.sh ] && source /etc/profile.d/android-sdk.sh
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
+export PATH="${ANDROID_HOME}/build-tools/37.0.0:${PATH}"
 export JAVA_TOOL_OPTIONS="-Xlog:os+container=error"
-cd /content/klickr-5-mod/src
 
 # 1) Static source gate (pass --cpp-unlocked ONLY in Phase 4)
 python3 scripts/static_gate.py --mode strict
 
-# 2) Targeted unit tests + AGP lint on modified modules (0 errors required)
-./gradlew <modified-module>:testFDroidDebugUnitTest <modified-module>:lintFDroidDebug
+# 2) Compile-first on modified modules (fail fast)
+./gradlew -PabiFilters=arm64-v8a <modified-module>:compileFDroidDebugKotlin
 
-# 3) R8 Release build (arm64-v8a only) with env-based signing & trap-guarded symlink
+# 3) Targeted unit tests on modified modules
+./gradlew -PabiFilters=arm64-v8a <modified-module>:testFDroidDebugUnitTest
+
+# 4) Optional phase-end lint on modified modules (skip :smartautoclicker:lintFDroidDebug during fix loops)
+./gradlew -PabiFilters=arm64-v8a <modified-module>:lintFDroidDebug
+```
+
+## Release Signing & Delivery (Choose by Environment)
+
+### Mode A — Antigravity Remote Agents (Default: No Keystore Mounted)
+1. Do NOT search for `/content/klickr-5-mod/keystore/` or `/content/drive/`—they do not exist in the cloud sandbox.
+2. Ensure `git status -s` is clean, `TASK.md` checkboxes and `HANDOFF.md` are updated, and `static_gate.py --mode strict` returned `PASS`.
+3. Commit atomically (`slice(S3.x): ...`) and push to `origin` / `mod-5.0.0-beta01` (on `raadrd9/klickr-5-mod`).
+4. Report ready for **GitHub Actions** workflow `.github/workflows/build-mod-release.yml` (`workflow_dispatch`, using encrypted `KEYSTORE_BASE64` and `SIGNING_*` secrets). For Phase 4, instruct the user/caller to set `cpp_unlocked=true`.
+5. Only run a local unsigned/ephemeral `assembleFDroidRelease` inside Remote Agents if the user explicitly asks to test R8 before pushing; always delete any temporary `.jks` afterward via `trap`.
+
+### Mode B — Local / Colab (Persistent Keystore Present)
+Only when `klickr-mod.jks` and `keystore.env` exist locally outside the repo (e.g. `/content/klickr-5-mod/keystore/`):
+```bash
 (
   set -euo pipefail
   set +x
-  trap 'rm -f /content/klickr-5-mod/src/smartautoclicker/smartautoclicker.jks' EXIT
-  source /content/klickr-5-mod/keystore/keystore.env
+  KS_DIR="${KLICKR_KEYSTORE_DIR:-/content/klickr-5-mod/keystore}"
+  trap 'rm -f smartautoclicker/smartautoclicker.jks' EXIT
+  source "$KS_DIR/keystore.env"
   export ORG_GRADLE_PROJECT_signingStorePassword="${KS_PASS:-${SIGNING_STORE_PASSWORD:-}}"
   export ORG_GRADLE_PROJECT_signingKeyAlias="${KS_ALIAS:-${SIGNING_KEY_ALIAS:-}}"
   export ORG_GRADLE_PROJECT_signingKeyPassword="${KS_KEY_PASS:-${SIGNING_KEY_PASSWORD:-$ORG_GRADLE_PROJECT_signingStorePassword}}"
-  ln -sfn /content/klickr-5-mod/keystore/klickr-mod.jks smartautoclicker/smartautoclicker.jks
+  ln -sfn "$KS_DIR/klickr-mod.jks" smartautoclicker/smartautoclicker.jks
   ./gradlew -PabiFilters=arm64-v8a :smartautoclicker:assembleFDroidRelease
 )
-
-# 4) Full binary gate: zipalign -c -P 16 4 + readelf -lW (0x4000) + readelf -d (DT_NEEDED) + apksigner verify + secret hygiene
 APK="smartautoclicker/build/outputs/apk/fDroid/release/smartautoclicker-fDroid-arm64-v8a-release.apk"
 python3 scripts/static_gate.py --mode strict --apk "$APK"
 ```
-
-## Delivery Rule
-Copy the verified signed APK to `/content/klickr-5-mod/out/` and `/content/drive/MyDrive/Klickr_5_Mod_Builds/`, mirror git-excluded harness files (`AGENTS.md`, `TASK.md`, `HANDOFF.md`, `scripts/static_gate.py`, `.agents/`) to `/content/drive/MyDrive/Klickr_5_Mod_Backup/harness/`, verify `sha256sum`, run `sync`, and report exact byte size + SHA-256 + exit codes.
+If running in Colab with Drive mounted, copy the verified signed APK to `/content/klickr-5-mod/out/` and `/content/drive/MyDrive/Klickr_5_Mod_Builds/`, verify `sha256sum`, and run `sync`.

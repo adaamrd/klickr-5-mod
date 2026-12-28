@@ -1,6 +1,6 @@
 # TASK.md — Klick'r 5.0.0-beta01 Custom Mod (4-Phase Atomic Roadmap)
 
-- **Workspace:** `/content/klickr-5-mod/src` (branch `mod-5.0.0-beta01`, base `ea4d2be`)
+- **Workspace:** `raadrd9/klickr-5-mod` (branch `mod-5.0.0-beta01`, base `ea4d2be` — Remote Agents / GitHub Actions / Colab)
 - **Target:** Poco F6 Global — `Android 16 (API 36)`, `HyperOS`, `arm64-v8a`, `Non-Root`, `16 KB` alignment mandatory
 - **Locks:** `CPP_LOCK=LOCKED` (Phases 1–3) | `SCHEMA_LOCK=LOCKED` (`DB v29`) | `APP_ID_LOCK=com.buzbuz.smartautoclicker` | `KOTLIN_REFLECT=KEEP`
 - **Commit Rule:** One atomic commit per completed slice (`slice(S1.1): ...`). Only `Verifier (Hydrogen xhigh)` runs `./gradlew`.
@@ -206,7 +206,7 @@
   1. Scenario cards show computed duration + group/event counts + tag/pin filter via DataStore.
   2. Scenario creation dialog uses placeholder instead of literal `"Default name"` pre-fill.
   3. Backup screen displays last-backup timestamp and estimated export size.
-  4. **PHASE 3 RELEASE GATE:** Verifier runs `assembleFDroidRelease -PabiFilters=arm64-v8a` + `python3 scripts/static_gate.py --apk <apk>` -> `PASS` + deliver signed APK.
+  4. **PHASE 3 RELEASE GATE:** Verifier passes `static_gate.py --mode strict` + compile-first + targeted tests + pushes to `mod-5.0.0-beta01`; signed `assembleFDroidRelease -PabiFilters=arm64-v8a` + `static_gate.py --apk` runs via GitHub Actions (`build-mod-release.yml`) or Colab when keystore is mounted.
 - **IF STUCK:** Stop after 2 attempts; log in `HANDOFF.md` and `/clear`.
 
 ---
@@ -239,5 +239,5 @@
   1. `template_matcher.cpp` converts HSV only on cropped `resultArea` (zero full-frame `getHsvMat()` allocation).
   2. `color_matcher.cpp` supports HSV tolerance + pixel-ratio matching while preserving existing RGB mean compatibility.
   3. `matchNumber` applies Digits-Only (`0-9:+-,.`) character filtering + `ConditionsVerifier.kt` throttles OCR interval cleanly.
-  4. **FINAL PHASE 4 RELEASE GATE:** Verifier runs `assembleFDroidRelease -PabiFilters=arm64-v8a` + `python3 scripts/static_gate.py --cpp-unlocked --apk <apk>` -> `PASS` + deliver final signed APK to `out/` & Drive.
+  4. **FINAL PHASE 4 RELEASE GATE:** Verifier passes `static_gate.py --mode strict --cpp-unlocked` + targeted tests + pushes to `mod-5.0.0-beta01`; final signed `assembleFDroidRelease -PabiFilters=arm64-v8a` + `static_gate.py --cpp-unlocked --apk` runs via GitHub Actions (`build-mod-release.yml` with `cpp_unlocked=true`) or Colab when keystore is mounted.
 - **IF STUCK:** Stop after 2 attempts; log exact C++/JNI error in `HANDOFF.md` and escalate to `Hydrogen xhigh`.

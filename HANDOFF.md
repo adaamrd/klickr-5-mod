@@ -289,3 +289,30 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
   - Broad `-keep class org.bouncycastle.** { *; }` + `-Xmx2048M` in `gradle.properties` caused `minifyFDroidReleaseWithR8` to take ~40–50 minutes; if Phase 3 R8 builds are slow, tighten BouncyCastle R8 keeps or increase daemon heap cleanly if Colab RAM allows.
 - **Delivery:**
   - Signed APK delivered to `/content/klickr-5-mod/out/smartautoclicker-5.0.0-beta01-mod-phase2-fDroid-arm64-v8a-release.apk` and `/content/drive/MyDrive/Klickr_5_Mod_Builds/smartautoclicker-5.0.0-beta01-mod-phase2-fDroid-arm64-v8a-release.apk` (`27586655` bytes / `26.31 MB`, SHA-256 `281dea66002112fda93fb6c4186c3673bf8565aa738287dd545af04c8094f3b4`).
+
+---
+
+## 8. Phase 3 Wave 3A Verified (`2026-12-28`)
+
+- **Branch:** `mod-5.0.0-beta01`
+- **Atomic Commits:**
+  - `2d6f284` `chore(phase3): lock Wave 3A DataStore keys and engine interfaces` (`12` files)
+  - `c0dc8b3` `slice(S3.1): add frameGenerationId, ScalingManager 16/64 align, and Adaptive FPS helpers` (`11` files)
+  - `1053a49` `slice(S3.2): add Humanizer (Gaussian/percent/Bezier) and UserTouchWatcher grace pause` (`19` files)
+  - `1f07480` `slice(S3.3): add FreezeWatchdog, StepConfirmGuard, SafetyGuard, and CounterCheckpointCoordinator` (`11` files)
+  - Integration commit (this commit): `chore(phase3): integrate Wave 3A into ScenarioProcessor and DetectorEngine` (`ProcessingState.kt`, `ScenarioProcessor.kt`, `DetectorEngine.kt`, `DetectorEngineBitmapCacheTests.kt`, `DetectorEngineDetectionOrientationTests.kt`, `ScenarioProcessorReliabilityTests.kt`, `DetectorEngineAdaptiveFpsTests.kt`, `TASK.md`, `HANDOFF.md`)
+- **Summary:**
+  - **S3.1:** Added monotonic `frameGenerationId` on `ImageReaderProxy`/`DisplayRecorderImpl`, row-stride `16`/`64` width alignment with independent X/Y ratios (`alignWidthToRowStride = true`), `FrameDirtyTracker`, and `AdaptiveFpsController`.
+  - **S3.2:** Added `HumanizerConfig` (Box-Muller Gaussian XY, `%` duration/pause jitter, guarded Quadratic Bezier swipes) preserving legacy defaults and continued-stroke continuity; added `UserTouchWatcher` dual-filtered grace pause (`OWN_GESTURE_WINDOW_MS = 80L`) with `GestureExecutor` lifecycle gating.
+  - **S3.3:** Added `FreezeWatchdog` (zero-alloc `16x16` FNV-1a grid hash + alert/recovery/pause), `StepConfirmGuard`, `SafetyGuard`, `CounterCheckpointCoordinator`, and `CountersState`/`ActionExecutor` hooks (`humanizerConfig`, `shouldAbortChain`, `initialValues`, `onCounterChanged`).
+  - **Integration:** Wired S3.1–S3.3 into `ProcessingState`, `ScenarioProcessor` (backward-compatible default params; always ticks `FreezeWatchdog` before `FrameDirtyTracker` skip; `StepConfirmGuard` handles mixed parenthesized trigger+screen conditions and swaps `ImageDetector` bitmaps safely; `SafetyGuard` checks pre-pass, `shouldAbortChain`, and post-action), and `DetectorEngine` (constructor unchanged; added `@VisibleForTesting` `monotonicNanos`/`uptimeMillis` hooks and `else { yield() }` for cooperative cancellation when frame processing exceeds target interval; applies touch-grace watcher after `ScenarioProcessor` init because `ActionExecutor.init` calls `resetState()`).
+- **Deferred Notes:**
+  - `VIBRATE` permission was not added in Wave 3A; alerts reuse `AndroidActionExecutor.postNotification` with `NotificationManager.IMPORTANCE_HIGH`.
+  - `assembleFDroidRelease -PabiFilters=arm64-v8a` and `:smartautoclicker:lintFDroidDebug` are deferred to Wave 3B / GitHub Actions `build-mod-release.yml` (Mode A Remote Agents).
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429` on this VM; `@verifier` used a scratch Gradle `--init-script` redirecting Maven Central to Google's mirror (`https://maven-central.storage-download.googleapis.com/maven2/`) without modifying any repository config files.
+- **Verification Gates (all exit code `0`):**
+  - `python3 scripts/static_gate.py --mode strict`: `RESULT: PASS` (`0` R8 `::` violations)
+  - Compile-first (`-PabiFilters=arm64-v8a`, `settings`, `display`, `actions`, `processing`, `dumb`): `BUILD SUCCESSFUL`
+  - Unit tests (`-PabiFilters=arm64-v8a`, 44 suites): **`648` tests, `0` failures, `0` errors, `0` skipped** (`core:common:settings` `35`, `core:common:display` `50`, `core:common:actions` `147`, `core:smart:processing` `400`, `core:dumb` `16`)
+- **Next Step:** Wave 3B (`S3.4–S3.6` Landscape Mini-HUD, Live Group Switcher / ring-buffer log, Launcher & Backup M3 polish), then Phase 3 release gate via GitHub Actions `build-mod-release.yml`.

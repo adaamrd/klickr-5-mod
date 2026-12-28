@@ -123,10 +123,17 @@ class DetectorEngineDetectionOrientationTests {
             safeInsetTopPx = 0,
             roundedCorners = emptyMap(),
         )
-        every { mockScalingManager.startScaling(any(), any()) } returns TEST_DISPLAY_SIZE
+        every { mockScalingManager.startScaling(any(), any(), any()) } returns TEST_DISPLAY_SIZE
         every { mockScalingManager.refreshScaling() } returns TEST_DISPLAY_SIZE
         coEvery { mockDisplayRecorder.validateScreenCapture() } returns true
         every { mockSettingsRepository.isInputBlockWorkaroundEnabled() } returns false
+        every { mockSettingsRepository.isAdaptiveFpsEnabled() } returns false
+        every { mockSettingsRepository.getHumanizerProfile() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile()
+        every { mockSettingsRepository.getTouchGracePauseSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings()
+        every { mockSettingsRepository.getFreezeWatchdogSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings()
+        every { mockSettingsRepository.getStepConfirmSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings()
+        every { mockSettingsRepository.getSafetyGuardSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings()
+        coEvery { mockSettingsRepository.getPersistentCounterNames(any()) } returns emptySet()
         every { mockAppComponentsProvider.originalAppId } returns "test.app"
         // Return null so the processing loop stays in the lightweight null-delay branch.
         // MockK handles suspend functions natively — no runBlocking wrapper per call,

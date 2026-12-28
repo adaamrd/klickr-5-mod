@@ -125,7 +125,7 @@
 
 ## PHASE 3 — Kotlin Engine Performance, Landscape Mini-HUD & eFootball Power Pack (`CPP_LOCK=LOCKED`)
 
-### [ ] S3.1 — Engine Efficiency: `frameGenerationId` Dirty-Check + `ScalingManager 16/64` + `Adaptive FPS`
+### [x] S3.1 — Engine Efficiency: `frameGenerationId` Dirty-Check + `ScalingManager 16/64` + `Adaptive FPS`
 - **GOAL:** Cut idle CPU/heat by 60–85% on Poco F6 and unlock fast `directPixelsCopyTo` without modifying C++.
 - **CONTEXT:**
   - `core/common/display/.../internal/recorder/ImageReaderProxy.kt:63-128`
@@ -141,7 +141,7 @@
   5. Unit tests in `:core:common:display` & `:core:smart:processing` pass.
 - **IF STUCK:** Stop after 2 attempts; log in `HANDOFF.md` and `/clear`.
 
-### [ ] S3.2 — `Humanizer` (Gaussian / `%` Jitter / Bezier) + `UserTouchWatcher` Grace Pause (`ownGestureWindow`)
+### [x] S3.2 — `Humanizer` (Gaussian / `%` Jitter / Bezier) + `UserTouchWatcher` Grace Pause (`ownGestureWindow`)
 - **GOAL:** Upgrade randomization beyond fixed `±5px/±5ms` and add safe user-touch grace pause that never triggers on Klick'r's own clicks.
 - **CONTEXT:**
   - `core/common/actions/.../internal/utils/RandomizerConfig.kt` & `.../gesture/ktx/RandomExt.kt:29-44`
@@ -155,7 +155,7 @@
   3. Unit tests verify continued strokes keep exact endpoint continuity and own gestures never trip grace pause.
 - **IF STUCK:** Stop after 2 attempts; log in `HANDOFF.md` and `/clear`.
 
-### [ ] S3.3 — eFootball Loop Reliability: `Freeze Watchdog`, `Coin-Guard`, `Step-Confirm`, `Persistent Counters`
+### [x] S3.3 — eFootball Loop Reliability: `Freeze Watchdog`, `Coin-Guard`, `Step-Confirm`, `Persistent Counters`
 - **GOAL:** Make 200–251+ repetitive eFootball loops resilient to server lag, network popups, freezes, and restarts.
 - **CONTEXT:**
   - `core/smart/processing/.../data/processor/ScenarioProcessor.kt`, `ActionExecutor.kt`, `state/CountersState.kt`

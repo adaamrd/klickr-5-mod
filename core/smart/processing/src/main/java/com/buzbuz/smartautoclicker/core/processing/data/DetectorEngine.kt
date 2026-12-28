@@ -21,7 +21,9 @@ import android.content.Intent
 import android.graphics.Point
 import android.media.Image
 import android.media.projection.MediaProjectionManager
+import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 
 import com.buzbuz.smartautoclicker.code.smart.detectionmodels.text.OCRModelsRepository
 import com.buzbuz.smartautoclicker.code.smart.detectionmodels.text.domain.OCRAlphabet
@@ -32,6 +34,7 @@ import com.buzbuz.smartautoclicker.core.base.di.Dispatcher
 import com.buzbuz.smartautoclicker.core.base.di.HiltCoroutineDispatchers.IO
 import com.buzbuz.smartautoclicker.core.bitmaps.BitmapRepository
 import com.buzbuz.smartautoclicker.core.common.actions.AndroidActionExecutor
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.intents.thirdparty.ThirdPartyRepository
 import com.buzbuz.smartautoclicker.core.display.recorder.DisplayRecorder
 import com.buzbuz.smartautoclicker.core.detection.ImageDetector
@@ -44,11 +47,14 @@ import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventGroup
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.processing.data.processor.ScenarioProcessor
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.CounterCheckpointCoordinator
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScalingManager
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScreenConditionScalingInfo
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListener
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -59,11 +65,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.yield
 
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
-import kotlin.system.measureNanoTime
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -93,6 +99,15 @@ class DetectorEngine @Inject constructor(
     private var scenarioProcessor: ScenarioProcessor? = null
     /** Detect the condition images on the screen image. */
     private var imageDetector: ImageDetector? = null
+    /** Coordinates loading and dirty-flushing persistent counter checkpoints for the active scenario. */
+    private var checkpointCoordinator: CounterCheckpointCoordinator? = null
+    /** Adaptive polling controller lowering frame rate while the screen stays unchanged. */
+    private var adaptiveFpsController: AdaptiveFpsController = AdaptiveFpsController()
+
+    /** Monotonic nanosecond clock for frame-pacing calculations. */
+    @VisibleForTesting internal var monotonicNanos: () -> Long = System::nanoTime
+    /** Monotonic millisecond clock for adaptive FPS idle detection. */
+    @VisibleForTesting internal var uptimeMillis: () -> Long = SystemClock::uptimeMillis
 
     /** Coroutine scope for the image processing. */
     private var processingScope: CoroutineScope? = null
@@ -235,6 +250,7 @@ class DetectorEngine @Inject constructor(
             val scaledScreenSize = scalingManager.startScaling(
                 quality = scenario.detectionQuality.toDouble(),
                 events = allEvents,
+                alignWidthToRowStride = true,
             )
             displayRecorder.resizeDisplay(displaySize = scaledScreenSize)
             bitmapRepository.resizeCacheForDetection(
@@ -246,9 +262,24 @@ class DetectorEngine @Inject constructor(
             minProcessingDurationNs =
                 if (frameLimit <= 0.0) DEFAULT_MIN_PROCESSING_DURATION_NS
                 else (ONE_SECOND_IN_NANO / frameLimit).toLong()
+            val activeIntervalMs = max(1L, minProcessingDurationNs / ONE_MILLISECOND_IN_NANO)
+            adaptiveFpsController = AdaptiveFpsController(activeIntervalMs = activeIntervalMs)
 
             Log.i(TAG, "Process scenario at ${if (frameLimit == 0.0) "unlimited" else frameLimit} FPS " +
                     "(${minProcessingDurationNs}ns per loop)")
+
+            val humanizerConfig = settingsRepository.getHumanizerProfile().toHumanizerConfig()
+            val touchGracePauseSettings = settingsRepository.getTouchGracePauseSettings()
+            val freezeWatchdogSettings = settingsRepository.getFreezeWatchdogSettings()
+            val stepConfirmSettings = settingsRepository.getStepConfirmSettings()
+            val safetyGuardSettings = settingsRepository.getSafetyGuardSettings()
+
+            val coordinator = CounterCheckpointCoordinator(
+                scenarioId = scenario.id.databaseId,
+                settingsRepository = settingsRepository,
+            )
+            checkpointCoordinator = coordinator
+            val counterInitialValues = coordinator.loadInitialValues()
 
             // Setup listeners if needed
             if (liveDebugging || generateReport) {
@@ -273,8 +304,23 @@ class DetectorEngine @Inject constructor(
                 thirdPartyRepository = thirdPartyRepository,
                 unblockWorkaroundEnabled = settingsRepository.isInputBlockWorkaroundEnabled(),
                 onStopRequested = { stopDetection() },
-                progressListener  = if (liveDebugging || generateReport) debuggingListener else null,
+                progressListener = if (liveDebugging || generateReport) debuggingListener else null,
+                humanizerConfig = humanizerConfig,
+                touchGracePauseSettings = touchGracePauseSettings,
+                freezeWatchdogSettings = freezeWatchdogSettings,
+                stepConfirmSettings = stepConfirmSettings,
+                safetyGuardSettings = safetyGuardSettings,
+                counterInitialValues = counterInitialValues,
+                onCounterChanged = coordinator::onCounterChanged,
+                onRequestPause = { stopDetection() },
+                onRequestStop = { stopDetection() },
+                latestFrameProvider = { displayRecorder.acquireLatestBitmap() },
             )
+            // Apply touch grace watcher state after ScenarioProcessor construction (ActionExecutor.init calls resetState).
+            actionExecutor.setTouchGracePauseEnabled(touchGracePauseSettings.enabled)
+            if (touchGracePauseSettings.enabled) {
+                actionExecutor.startUserTouchWatchingIfNeeded()
+            }
             scenarioProcessor?.onScenarioStart(context)
 
             processScreenImages()
@@ -309,6 +355,7 @@ class DetectorEngine @Inject constructor(
             )
 
             if (_state.value == DetectorState.DETECTING) {
+                adaptiveFpsController.reset()
                 processingScope?.launchProcessingJob {
                     processScreenImages()
                 }
@@ -341,6 +388,12 @@ class DetectorEngine @Inject constructor(
             scenarioProcessor = null
             debuggingListener.onSessionEnded()
 
+            actionExecutor.setTouchGracePauseEnabled(false)
+            actionExecutor.stopUserTouchWatchingIfNotHeld()
+            flushCheckpointsSafely()
+            checkpointCoordinator = null
+            adaptiveFpsController.reset()
+
             scalingManager.stopScaling()
             displayRecorder.resizeDisplay(displayConfigManager.displayConfig.sizePx)
 
@@ -350,7 +403,7 @@ class DetectorEngine @Inject constructor(
 
             _state.emit(DetectorState.RECORDING)
             processingShutdownJob = null
-            minProcessingDurationNs  = DEFAULT_MIN_PROCESSING_DURATION_NS
+            minProcessingDurationNs = DEFAULT_MIN_PROCESSING_DURATION_NS
         }
     }
 
@@ -390,21 +443,53 @@ class DetectorEngine @Inject constructor(
         _state.emit(DetectorState.DETECTING)
 
         var processingDurationNs: Long
-        while (processingJob?.isActive == true && !orientationChangeRequested) {
+        while (processingJob?.isActive == true && !orientationChangeRequested && _state.value == DetectorState.DETECTING) {
             displayRecorder.acquireLatestBitmap()?.let { screenFrame ->
-                processingDurationNs = measureNanoTime {
-                    scenarioProcessor?.process(screenFrame)
+                val frameGenerationId = displayRecorder.frameGenerationId
+                val processor = scenarioProcessor
+                val frameStartNs = monotonicNanos()
+                processor?.process(screenFrame, frameGenerationId)
+                processingDurationNs = (monotonicNanos() - frameStartNs).coerceAtLeast(0L)
+
+                val actionExecuted = processor?.lastPassExecutedAction == true
+                if (actionExecuted) {
+                    flushCheckpointsSafely()
                 }
 
-                // Avoid looping infinitely to quickly for nothing.
-                if (processingDurationNs < minProcessingDurationNs) {
-                    delay(duration = max(
-                        a = 1,
-                        b = (minProcessingDurationNs - processingDurationNs) / ONE_MILLISECOND_IN_NANO,
-                    ).milliseconds)
+                val recommendedIntervalMs = adaptiveFpsController.onFrame(
+                    frameGenerationId = frameGenerationId,
+                    actionExecuted = actionExecuted,
+                    nowMs = uptimeMillis(),
+                    enabled = settingsRepository.isAdaptiveFpsEnabled(),
+                )
+                val targetDurationNs = max(
+                    minProcessingDurationNs,
+                    recommendedIntervalMs * ONE_MILLISECOND_IN_NANO,
+                )
+
+                // Avoid looping infinitely too quickly for nothing.
+                if (processingDurationNs < targetDurationNs) {
+                    delay(
+                        duration = max(
+                            a = 1L,
+                            b = (targetDurationNs - processingDurationNs) / ONE_MILLISECOND_IN_NANO,
+                        ).milliseconds,
+                    )
+                } else {
+                    yield()
                 }
 
             } ?: delay(NO_IMAGE_DELAY_MS.milliseconds)
+        }
+    }
+
+    private suspend fun flushCheckpointsSafely() {
+        try {
+            checkpointCoordinator?.flushIfDirty()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Log.w(TAG, "Failed to flush counter checkpoints", error)
         }
     }
 
@@ -460,6 +545,16 @@ class DetectorEngine @Inject constructor(
 
 private fun Int.toArgbBytes(height: Int): Long =
     toLong() * height * ARGB_8888_BYTES_PER_PIXEL
+
+private fun HumanizerProfile.toHumanizerConfig(): HumanizerConfig =
+    HumanizerConfig(
+        enabled = enabled,
+        positionOffsetPx = positionOffsetPx,
+        durationJitterPercent = durationJitterPercent,
+        pauseJitterPercent = pauseJitterPercent,
+        bezierEnabled = bezierEnabled,
+        bezierCurvatureRatio = bezierCurvatureRatio,
+    )
 
 private fun OCRModel.getOCRModelPath(): String? =
     (state as? OCRModelState.Installed)?.path

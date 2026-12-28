@@ -18,23 +18,40 @@ package com.buzbuz.smartautoclicker.core.processing.data.processor
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 
-import com.buzbuz.smartautoclicker.core.common.actions.AndroidActionExecutor
 import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
+import com.buzbuz.smartautoclicker.core.common.actions.AndroidActionExecutor
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.intents.thirdparty.ThirdPartyRepository
 import com.buzbuz.smartautoclicker.core.detection.ImageDetector
+import com.buzbuz.smartautoclicker.core.domain.model.AND
 import com.buzbuz.smartautoclicker.core.domain.model.action.gesture.GestureFingerMotion.Release.Hold
+import com.buzbuz.smartautoclicker.core.domain.model.condition.Condition
+import com.buzbuz.smartautoclicker.core.domain.model.condition.ConditionLink
+import com.buzbuz.smartautoclicker.core.domain.model.condition.ScreenCondition
+import com.buzbuz.smartautoclicker.core.domain.model.condition.TriggerCondition
 import com.buzbuz.smartautoclicker.core.domain.model.counter.Counter
 import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventExecutionFlow
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventGroup
+import com.buzbuz.smartautoclicker.core.processing.data.FRAME_GENERATION_UNSET
+import com.buzbuz.smartautoclicker.core.processing.data.FrameDirtyTracker
 import com.buzbuz.smartautoclicker.core.processing.data.processor.actions.ActionExecutor
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.FreezeWatchdog
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.SafetyGuard
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.StepConfirmGuard
 import com.buzbuz.smartautoclicker.core.processing.data.processor.state.ProcessingState
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScalingManager
 import com.buzbuz.smartautoclicker.core.processing.domain.HoldReleaseReason
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListener
+import com.buzbuz.smartautoclicker.core.processing.domain.model.ProcessedConditionResult
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 
 import kotlinx.coroutines.yield
 
@@ -61,18 +78,35 @@ internal class ScenarioProcessor(
     randomize: Boolean,
     eventGroups: List<EventGroup>,
     counters: List<Counter>,
-    androidExecutor: AndroidActionExecutor,
+    private val androidExecutor: AndroidActionExecutor,
     thirdPartyRepository: ThirdPartyRepository,
     unblockWorkaroundEnabled: Boolean = false,
     currentTimeMs: () -> Long = System::currentTimeMillis,
     private val bitmapSupplier: suspend (String, Int, Int) -> Bitmap?,
     private val onStopRequested: () -> Unit,
     private val progressListener: SmartProcessingListener?,
+    humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
+    private val touchGracePauseSettings: TouchGracePauseSettings = TouchGracePauseSettings(),
+    private val freezeWatchdogSettings: FreezeWatchdogSettings = FreezeWatchdogSettings(),
+    private val stepConfirmSettings: StepConfirmSettings = StepConfirmSettings(),
+    private val safetyGuardSettings: SafetyGuardSettings = SafetyGuardSettings(),
+    counterInitialValues: Map<String, Double> = emptyMap(),
+    onCounterChanged: ((String, Double) -> Unit)? = null,
+    private val onRequestPause: (() -> Unit)? = null,
+    private val onRequestStop: (() -> Unit)? = null,
+    private val latestFrameProvider: (suspend () -> Bitmap?)? = null,
+    private val nowMs: () -> Long = SystemClock::uptimeMillis,
+    private val frameDirtyTracker: FrameDirtyTracker = FrameDirtyTracker(),
     @get:VisibleForTesting internal val processingState: ProcessingState = ProcessingState(
         eventGroups = eventGroups,
         counters = counters,
         thirdPartyRepository = thirdPartyRepository,
         progressListener = progressListener,
+        counterInitialValues = counterInitialValues,
+        onCounterChanged = { name, value ->
+            frameDirtyTracker.markStateDirty()
+            onCounterChanged?.invoke(name, value)
+        },
     ),
     private val conditionsVerifier: ConditionsVerifier = ConditionsVerifier(
         state = processingState,
@@ -88,11 +122,33 @@ internal class ScenarioProcessor(
         randomize = randomize,
         unblockWorkaroundEnabled = unblockWorkaroundEnabled,
         currentTimeMs = currentTimeMs,
+        humanizerConfig = humanizerConfig,
     ),
 ) {
 
     /** The last held event notified to the [progressListener]. */
     private var notifiedHeldEvent: Event? = null
+
+    private val freezeWatchdog = FreezeWatchdog()
+    private val stepConfirmGuard = StepConfirmGuard()
+    private val safetyGuard = SafetyGuard()
+    private var hadPendingTimersOrCooldowns: Boolean = false
+
+    /** True if the most recent [process] call executed an event's actions. */
+    var lastPassExecutedAction: Boolean = false
+        private set
+
+    /** True if the most recent [process] call was skipped by grace pause, watchdog, safety guard, or dirty check. */
+    var lastPassSkipped: Boolean = false
+        private set
+
+    /** Clears transient watchdog, safety guard, and dirty-frame tracking state. */
+    fun resetReliabilityState() {
+        freezeWatchdog.reset()
+        safetyGuard.reset()
+        frameDirtyTracker.reset()
+        hadPendingTimersOrCooldowns = false
+    }
 
     fun onScenarioStart(context: Context) {
         processingState.onProcessingStarted(context)
@@ -111,13 +167,51 @@ internal class ScenarioProcessor(
      * Find an event with the conditions fulfilled on the current image.
      *
      * @param screenFrame the bitmap containing the current screen display.
-     *
-     * @return the first Event with all conditions fulfilled, or null if none has been found.
+     * @param frameGenerationId monotonic generation identifier for [screenFrame], or [FRAME_GENERATION_UNSET] when unavailable.
      */
-    suspend fun process(screenFrame: Bitmap) {
+    suspend fun process(
+        screenFrame: Bitmap,
+        frameGenerationId: Long = FRAME_GENERATION_UNSET,
+    ) {
+        lastPassExecutedAction = false
+        lastPassSkipped = false
+
         // No more events enabled, there is nothing more to do. Stop the detection.
         if (processingState.areAllEventsDisabled()) {
             onStopRequested()
+            return
+        }
+
+        // User touch grace pause: yield immediately to human input and avoid false freeze trips.
+        if (isUserTouchGraceActive()) {
+            freezeWatchdog.reset()
+            lastPassSkipped = true
+            return
+        }
+
+        val now = nowMs()
+
+        // Always tick FreezeWatchdog BEFORE FrameDirtyTracker skips unchanged frames.
+        val watchdogTrigger = freezeWatchdog.evaluate(screenFrame, now, freezeWatchdogSettings)
+        if (watchdogTrigger != null) {
+            androidExecutor.postNotification(FreezeWatchdog.buildAlertNotificationRequest(watchdogTrigger))
+            if (watchdogTrigger.recoveryGroupId > 0L) {
+                processingState.enableGroup(Identifier(databaseId = watchdogTrigger.recoveryGroupId))
+                frameDirtyTracker.markStateDirty()
+            }
+            if (watchdogTrigger.pauseOnFreeze) {
+                lastPassSkipped = true
+                onRequestPause?.invoke()
+                return
+            }
+        } else if (freezeWatchdog.isTriggered && freezeWatchdogSettings.pauseOnFreeze) {
+            lastPassSkipped = true
+            return
+        }
+
+        // Check SafetyGuard before running detection or actions.
+        if (checkAndHandleSafetyGuard()) {
+            lastPassSkipped = true
             return
         }
 
@@ -139,6 +233,21 @@ internal class ScenarioProcessor(
 
         // Handle the image detection
         if (!processingState.areAllEventsDisabled()) {
+            val hasActiveTimersOrCooldownsNow = hasActiveTimersOrCooldowns()
+            val hasPendingBroadcast = hasPendingBroadcasts()
+            val shouldRun = frameDirtyTracker.shouldRunDetection(
+                frameGenerationId = frameGenerationId,
+                nowMs = now,
+                timersOrCooldownsPending = hasActiveTimersOrCooldownsNow || hadPendingTimersOrCooldowns,
+                stateChangedSinceLastPass = hasPendingBroadcast,
+                heldPointerActive = actionExecutor.getHeldEvent() != null,
+                userTouchGraceActive = false,
+            )
+            if (!shouldRun) {
+                lastPassSkipped = true
+                return
+            }
+
             progressListener?.onEventsListProcessingStarted()
 
             // Set the current screen image
@@ -146,15 +255,24 @@ internal class ScenarioProcessor(
             processEvents(screenFrame)
 
             progressListener?.onEventsProcessingCompleted()
+
+            hadPendingTimersOrCooldowns = hasActiveTimersOrCooldowns()
+            frameDirtyTracker.markEvaluated(frameGenerationId, now)
+            if (lastPassExecutedAction) {
+                frameDirtyTracker.markStateDirty()
+            }
         }
 
         // Loop is completed
-        actionExecutor.onScenarioLoopFinished()
+        if (!shouldAbortLoopTail()) {
+            actionExecutor.onScenarioLoopFinished()
+        }
 
         return
     }
 
     private suspend fun processEvents(screenFrame: Bitmap) {
+        var currentBitmap = screenFrame
         try {
             // First, if there is a screen event that keep a gesture held, verify it
             actionExecutor.getHeldEvent()?.let { heldEvent ->
@@ -177,7 +295,21 @@ internal class ScenarioProcessor(
 
                 val results = verifyConditions(event)
                 if (results.fulfilled == true) {
+                    val visualConditions =
+                        if (stepConfirmSettings.enabled && latestFrameProvider != null) {
+                            extractVisualConditionsForStepConfirm(event, results)
+                        } else {
+                            emptyList()
+                        }
+
                     executeEventActions(event, results)
+                    if (shouldAbortAfterActions()) break
+
+                    if (stepConfirmSettings.enabled && latestFrameProvider != null && visualConditions.isNotEmpty()) {
+                        currentBitmap = awaitStepCleared(visualConditions, currentBitmap)
+                        if (shouldAbortAfterActions()) break
+                    }
+
                     when (event.executionFlow) {
                         EventExecutionFlow.BREAK_FRAME -> break
                         EventExecutionFlow.BREAK_GROUP -> skippedGroupId = event.groupId
@@ -190,7 +322,7 @@ internal class ScenarioProcessor(
             }
         } finally {
             // We are done processing this frame, release it
-            imageDetector.releaseScreenBitmap(screenFrame)
+            imageDetector.releaseScreenBitmap(currentBitmap)
         }
     }
 
@@ -239,7 +371,10 @@ internal class ScenarioProcessor(
                 }
                 releaseHeldEventIfDurationElapsed()
             },
+            shouldAbortChain = ::shouldAbortAfterActions,
         )
+        lastPassExecutedAction = true
+        checkAndHandleSafetyGuard()
         progressListener?.onEventActionsExecuted(
             event = event,
             results = results.getAllConditionsResults(),
@@ -261,6 +396,116 @@ internal class ScenarioProcessor(
 
         if (heldEvent?.id != previousHeldEvent?.id && heldEvent?.id == event.id) return
         startHeldEventCooldown(event)
+    }
+
+    private fun isUserTouchGraceActive(): Boolean =
+        touchGracePauseSettings.enabled &&
+            androidExecutor.isUserTouchGraceActive(touchGracePauseSettings.pauseDurationMs)
+
+    private fun checkAndHandleSafetyGuard(): Boolean {
+        val safetyTrip = safetyGuard.evaluate(safetyGuardSettings, processingState)
+        if (safetyTrip != null) {
+            androidExecutor.postNotification(SafetyGuard.buildAlertNotificationRequest(safetyTrip))
+            if (safetyTrip.stopOnCap) {
+                onRequestStop?.invoke()
+                return true
+            }
+        }
+        return safetyGuard.isTripped && safetyGuardSettings.stopOnCap
+    }
+
+    private fun shouldAbortAfterActions(): Boolean =
+        (freezeWatchdog.isTriggered && freezeWatchdogSettings.pauseOnFreeze) ||
+            checkAndHandleSafetyGuard() ||
+            isUserTouchGraceActive()
+
+    private fun shouldAbortLoopTail(): Boolean =
+        (freezeWatchdog.isTriggered && freezeWatchdogSettings.pauseOnFreeze) ||
+            (safetyGuard.isTripped && safetyGuardSettings.stopOnCap) ||
+            isUserTouchGraceActive()
+
+    private fun hasActiveTimersOrCooldowns(): Boolean {
+        for (event in processingState.getEvents()) {
+            if (!processingState.isEventEnabled(event)) continue
+            if (processingState.isCooldownRunning(event)) return true
+            val conditions = event.conditions
+            for (i in conditions.indices) {
+                val condition = conditions[i]
+                if (condition is TriggerCondition.OnTimerReached &&
+                    processingState.getTimerEndMs(condition.id) != null
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun hasPendingBroadcasts(): Boolean {
+        for (event in processingState.getEvents()) {
+            if (!processingState.isEventEnabled(event)) continue
+            val conditions = event.conditions
+            for (i in conditions.indices) {
+                val condition = conditions[i]
+                if (condition is TriggerCondition.OnBroadcastReceived &&
+                    processingState.isBroadcastReceived(condition.id)
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun extractVisualConditionsForStepConfirm(
+        event: Event,
+        results: ConditionsResults,
+    ): List<Condition> {
+        if (event.conditions.isEmpty()) return emptyList()
+        if (event.conditions.all { it is ScreenCondition }) return event.conditions
+        return buildList {
+            results.getAllConditionsResults().forEach { result ->
+                if (result is ProcessedConditionResult.Screen && result.isFulfilled) {
+                    val condition = result.condition
+                    add(
+                        if (condition.link.openingParentheses == 0 &&
+                            condition.link.closingParentheses == 0 &&
+                            condition.link.operator == AND
+                        ) {
+                            condition
+                        } else {
+                            condition.copyWithLink(ConditionLink())
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun awaitStepCleared(
+        visualConditions: List<Condition>,
+        initialBitmap: Bitmap,
+    ): Bitmap {
+        var currentBitmap = initialBitmap
+        stepConfirmGuard.waitUntilCleared(
+            settings = stepConfirmSettings,
+            nowMs = nowMs,
+            shouldAbort = ::shouldAbortAfterActions,
+            isConditionStillPresent = {
+                val freshFrame = latestFrameProvider?.invoke()
+                if (freshFrame == null || freshFrame.isRecycled) {
+                    false
+                } else {
+                    if (freshFrame !== currentBitmap) {
+                        imageDetector.releaseScreenBitmap(currentBitmap)
+                        imageDetector.setScreenBitmap(freshFrame, processingTag)
+                        currentBitmap = freshFrame
+                    }
+                    conditionsVerifier.verifyConditions(visualConditions).fulfilled == true
+                }
+            },
+        )
+        return currentBitmap
     }
 
     /** Release the held event if it is held for a duration that has elapsed. */

@@ -109,10 +109,17 @@ class DetectorEngineBitmapCacheTests {
             safeInsetTopPx = 0,
             roundedCorners = emptyMap(),
         )
-        every { mockScalingManager.startScaling(any(), any()) } returns TEST_SCALED_DISPLAY_SIZE
+        every { mockScalingManager.startScaling(any(), any(), any()) } returns TEST_SCALED_DISPLAY_SIZE
         every { mockScalingManager.getScreenConditionScalingInfo(any()) } returns null
         coEvery { mockDisplayRecorder.validateScreenCapture() } returns true
         every { mockSettingsRepository.isInputBlockWorkaroundEnabled() } returns false
+        every { mockSettingsRepository.isAdaptiveFpsEnabled() } returns false
+        every { mockSettingsRepository.getHumanizerProfile() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile()
+        every { mockSettingsRepository.getTouchGracePauseSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings()
+        every { mockSettingsRepository.getFreezeWatchdogSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings()
+        every { mockSettingsRepository.getStepConfirmSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings()
+        every { mockSettingsRepository.getSafetyGuardSettings() } returns com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings()
+        coEvery { mockSettingsRepository.getPersistentCounterNames(any()) } returns emptySet()
         every { mockAppComponentsProvider.originalAppId } returns "test.app"
         coEvery { mockDisplayRecorder.acquireLatestBitmap() } returns null
     }

@@ -20,6 +20,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://jitpack.io") {
+            content {
+                includeGroupByRegex("com\\.github\\.MuntashirAkon.*")
+            }
+        }
     }
 }
 
@@ -41,6 +46,7 @@ include(":core:smart:detection-models:models:text:telugu")
 
 include(":core:common:accessibility")
 include(":core:common:actions")
+include(":core:common:adb-auth")
 include(":core:common:backup")
 include(":core:common:base")
 include(":core:common:bitmaps")

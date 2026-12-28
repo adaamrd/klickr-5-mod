@@ -44,3 +44,41 @@
     public static int d(...);
     public static int v(...);
 }
+
+# Shizuku API, server AIDL interfaces, and UserService reflection (S2.2)
+-keep class rikka.shizuku.** { *; }
+-keep interface rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-keep interface moe.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn rikka.sui.**
+-dontwarn moe.shizuku.**
+
+-keep class com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.ShizukuShellUserService { *; }
+-keep interface com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.IShizukuShellService { *; }
+-keep class com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.IShizukuShellService$* { *; }
+-keep class * implements android.os.IInterface {
+    <fields>;
+    public static ** asInterface(android.os.IBinder);
+}
+
+# Wireless Debugging pairing: libadb-android, Conscrypt, BouncyCastle, RemoteInput receiver (S2.3)
+-keep class io.github.muntashirakon.adb.** { *; }
+-keep interface io.github.muntashirakon.adb.** { *; }
+-dontwarn io.github.muntashirakon.adb.**
+
+-keep class org.conscrypt.** { *; }
+-keep interface org.conscrypt.** { *; }
+-keep class com.android.org.conscrypt.** { *; }
+-dontwarn org.conscrypt.**
+-dontwarn com.android.org.conscrypt.**
+-dontwarn dalvik.system.**
+-dontwarn sun.security.**
+
+-keep class org.bouncycastle.** { *; }
+-keep interface org.bouncycastle.** { *; }
+-keep class * extends java.security.Provider { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**
+
+-keep class com.buzbuz.smartautoclicker.core.common.adb.auth.wireless.AdbPairingNotificationReceiver { *; }

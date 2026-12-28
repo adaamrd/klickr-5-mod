@@ -39,6 +39,10 @@ openCv = "4.12.0"
 ncnn = "20260113"
 googleDaggerHilt = "2.61"
 googleProtobufRuntime = "4.37.0"
+shizuku = "13.1.5"
+libadbAndroid = "5c2acd4a0b"
+bouncycastle = "1.87"
+conscrypt = "2.10.0"
 
 # PlayStore only
 androidBillingClient = "9.2.1"
@@ -122,6 +126,11 @@ google-dagger-hilt-compiler = { group = "com.google.dagger", name = "hilt-androi
 google-dagger-hilt-testing = { group = "com.google.dagger", name = "hilt-android-testing", version.ref = "googleDaggerHilt" }
 google-protobuf-java = { group = "com.google.protobuf", name = "protobuf-java", version.ref = "googleProtobufRuntime" }
 google-protobuf-kotlin = { group = "com.google.protobuf", name = "protobuf-kotlin", version.ref = "googleProtobufRuntime" }
+rikka-shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+rikka-shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+muntashirakon-libadb-android = { group = "com.github.MuntashirAkon", name = "libadb-android", version.ref = "libadbAndroid" }
+bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk15to18", version.ref = "bouncycastle" }
+conscrypt-android = { group = "org.conscrypt", name = "conscrypt-android", version.ref = "conscrypt" }
 
 
 # PlayStore only. Might seem unused but check in files if that is the case

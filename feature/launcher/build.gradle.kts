@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.airbnb.lottie.compose)
 
     implementation(project(":core:common:accessibility"))
+    implementation(project(":core:common:adb-auth"))
     implementation(project(":core:common:backup"))
     implementation(project(":core:common:base"))
     implementation(project(":core:common:designsystem"))

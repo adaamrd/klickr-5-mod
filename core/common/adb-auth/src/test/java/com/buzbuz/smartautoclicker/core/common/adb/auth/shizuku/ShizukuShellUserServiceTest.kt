@@ -1,0 +1,152 @@
+/*
+ * Copyright (C) 2026 Kevin Buzeau
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku
+
+import android.os.Build
+import android.os.Bundle
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.ShizukuShellUserService.CommandOutput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+class ShizukuShellUserServiceTest {
+
+    @Test
+    fun `buildGrantCommands uses provided package name for all three commands`() {
+        val pkg = "com.buzbuz.smartautoclicker.debug"
+
+        val commands = ShizukuShellUserService.buildGrantCommands(pkg)
+
+        assertEquals(
+            listOf(
+                "pm grant com.buzbuz.smartautoclicker.debug android.permission.WRITE_SECURE_SETTINGS",
+                "appops set com.buzbuz.smartautoclicker.debug ACCESS_RESTRICTED_SETTINGS allow",
+                "appops set com.buzbuz.smartautoclicker.debug RUN_ANY_IN_BACKGROUND allow",
+            ),
+            commands,
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `buildGrantCommands rejects unsafe package names`() {
+        ShizukuShellUserService.buildGrantCommands("com.example; rm -rf /")
+    }
+
+    @Test
+    fun `commandOutputFromBundle handles null and populated bundles`() {
+        val nullOutput = ShizukuShellUserService.commandOutputFromBundle(null)
+        assertEquals(-1, nullOutput.exitCode)
+        assertTrue(nullOutput.stderr.isNotBlank())
+
+        val bundle = Bundle().apply {
+            putInt(ShizukuShellUserService.KEY_EXIT_CODE, 0)
+            putString(ShizukuShellUserService.KEY_STDOUT, "ok")
+            putString(ShizukuShellUserService.KEY_STDERR, "")
+        }
+        assertEquals(CommandOutput(0, "ok", ""), ShizukuShellUserService.commandOutputFromBundle(bundle))
+    }
+
+    @Test
+    fun `isHyperOsSecurityBlocked detects all expected denial markers case-insensitively`() {
+        assertTrue(ShizukuShellUserService.isHyperOsSecurityBlocked("java.lang.SecurityException: denied", ""))
+        assertTrue(ShizukuShellUserService.isHyperOsSecurityBlocked("", "requires GRANT_RUNTIME_PERMISSIONS"))
+        assertTrue(ShizukuShellUserService.isHyperOsSecurityBlocked("", "Permission Denial: starting"))
+        assertTrue(ShizukuShellUserService.isHyperOsSecurityBlocked("Operation not allowed", ""))
+        assertFalse(ShizukuShellUserService.isHyperOsSecurityBlocked("Success", ""))
+    }
+
+    @Test
+    fun `classifyCommandResults returns Success when all exit codes are zero`() {
+        val result = ShizukuShellUserService.classifyCommandResults(
+            listOf(
+                CommandOutput(0, "granted", ""),
+                CommandOutput(0, "", ""),
+                CommandOutput(0, "done", ""),
+            ),
+        )
+
+        assertTrue(result is PrivilegeGrantResult.Success)
+        val success = result as PrivilegeGrantResult.Success
+        assertEquals(0, success.exitCode)
+        assertEquals("granted\ndone", success.stdout)
+        assertEquals("", success.stderr)
+    }
+
+    @Test
+    fun `classifyCommandResults returns HyperOsSecurityBlocked when stderr reports denial`() {
+        val result = ShizukuShellUserService.classifyCommandResults(
+            listOf(
+                CommandOutput(
+                    exitCode = 255,
+                    stdout = "",
+                    stderr = "SecurityException: grantRuntimePermission requires GRANT_RUNTIME_PERMISSIONS",
+                ),
+                CommandOutput(0, "", ""),
+                CommandOutput(0, "", ""),
+            ),
+        )
+
+        assertTrue(result is PrivilegeGrantResult.HyperOsSecurityBlocked)
+        val blocked = result as PrivilegeGrantResult.HyperOsSecurityBlocked
+        assertTrue(blocked.guidance.contains("USB debugging (Security settings)"))
+        assertTrue(blocked.guidance.contains("reboot", ignoreCase = true))
+        assertEquals(255, blocked.exitCode)
+    }
+
+    @Test
+    fun `classifyCommandResults returns HyperOsSecurityBlocked even on exit zero with stderr SecurityException`() {
+        val result = ShizukuShellUserService.classifyCommandResults(
+            listOf(
+                CommandOutput(0, "", "java.lang.SecurityException: blocked by OEM"),
+            ),
+        )
+
+        assertTrue(result is PrivilegeGrantResult.HyperOsSecurityBlocked)
+    }
+
+    @Test
+    fun `classifyCommandResults returns Failed on generic non-zero exit code`() {
+        val result = ShizukuShellUserService.classifyCommandResults(
+            listOf(
+                CommandOutput(0, "", ""),
+                CommandOutput(1, "", "Unknown operation: ACCESS_RESTRICTED_SETTINGS"),
+                CommandOutput(0, "", ""),
+            ),
+        )
+
+        assertTrue(result is PrivilegeGrantResult.Failed)
+        val failed = result as PrivilegeGrantResult.Failed
+        assertEquals(1, failed.exitCode)
+        assertTrue(failed.message.contains("ACCESS_RESTRICTED_SETTINGS"))
+    }
+
+    @Test
+    fun `executeShellCommand rejects blank command without spawning shell`() {
+        val output = ShizukuShellUserService.executeShellCommand("   ")
+
+        assertEquals(-1, output.exitCode)
+        assertEquals("", output.stdout)
+        assertTrue(output.stderr.isNotBlank())
+    }
+}

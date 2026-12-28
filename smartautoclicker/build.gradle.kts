@@ -101,6 +101,17 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/BCKEY.*",
+                "META-INF/BC1024KE.*",
+                "META-INF/BC2048KE.*",
+            )
+        }
+    }
+
     // Text recognition alphabet models downloaded with PlayAssetDelivery
     if (project.isBuildForVariant(KlickrFlavour.PLAY_STORE)) {
         assetPacks.addAll(
@@ -171,6 +182,7 @@ dependencies {
 
     implementation(project(":core:common:accessibility"))
     implementation(project(":core:common:actions"))
+    implementation(project(":core:common:adb-auth"))
     implementation(project(":core:common:base"))
     implementation(project(":core:common:bitmaps"))
     implementation(project(":core:common:designsystem"))

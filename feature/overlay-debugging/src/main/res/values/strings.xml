@@ -111,6 +111,8 @@
 
     <string name="overlay_title_results">Results</string>
     <string name="overlay_title_threshold">Threshold</string>
+    <string name="content_desc_try_event_dry_run_on" translatable="false">Enable dry-run mode (detection only)</string>
+    <string name="content_desc_try_event_dry_run_off" translatable="false">Disable dry-run mode (execute actions)</string>
 
     <!-- Not translatable =========================================================================================
       - The following strings should be kept the same in all languages. No need to copy them in other language files.

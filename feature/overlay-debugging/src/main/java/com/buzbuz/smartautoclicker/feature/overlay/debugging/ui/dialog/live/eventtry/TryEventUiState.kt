@@ -22,8 +22,10 @@ import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.uist
  * @param result the last processing result of the tried event, null if there is none to display.
  * @param isOverlayVisible false when the results are hidden from the screen to let the touches reach the application
  *                         below.
+ * @param isDryRun true when testing detection only without executing the event actions.
  */
 data class TryEventUiState(
     val result: EventResultUiState? = null,
     val isOverlayVisible: Boolean = true,
+    val isDryRun: Boolean = true,
 )

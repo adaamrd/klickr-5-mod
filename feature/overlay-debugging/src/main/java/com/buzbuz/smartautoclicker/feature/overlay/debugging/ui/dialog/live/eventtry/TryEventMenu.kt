@@ -103,6 +103,7 @@ internal fun TryEventScreen(
         uiState = uiState,
         onBackClicked = dropUnlessResumed(block = close),
         onToggleOverlayVisibilityClicked = viewModel::toggleOverlayVisibility,
+        onToggleDryRunClicked = viewModel::toggleDryRun,
     )
 
     DetectionResultsScreenOverlay(
@@ -116,6 +117,7 @@ internal fun TryEventMenu(
     uiState: TryEventUiState,
     onBackClicked: () -> Unit,
     onToggleOverlayVisibilityClicked: () -> Unit,
+    onToggleDryRunClicked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OverlayMenuSurface(modifier = modifier) {
@@ -130,6 +132,14 @@ internal fun TryEventMenu(
                     icon = if (uiState.isOverlayVisible) R.drawable.ds_ic_visible_on else R.drawable.ds_ic_visible_off,
                     contentDescription = stringResource(R.string.content_desc_toggle_overlay_visibility),
                     onClick = onToggleOverlayVisibilityClicked,
+                )
+                OverlayMenuButton(
+                    icon = if (uiState.isDryRun) R.drawable.ds_ic_cancel else R.drawable.ds_ic_finger,
+                    contentDescription = stringResource(
+                        if (uiState.isDryRun) R.string.content_desc_try_event_dry_run_off
+                        else R.string.content_desc_try_event_dry_run_on,
+                    ),
+                    onClick = onToggleDryRunClicked,
                 )
                 OverlayMenuMoveButton(
                     icon = R.drawable.ds_ic_move,
@@ -255,6 +265,7 @@ private fun TryEventMenuPreview() {
                 ),
                 onBackClicked = {},
                 onToggleOverlayVisibilityClicked = {},
+                onToggleDryRunClicked = {},
             )
         }
     }

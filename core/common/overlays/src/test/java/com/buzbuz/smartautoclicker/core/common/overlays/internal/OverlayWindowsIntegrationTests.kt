@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.unit.dp
@@ -56,7 +59,9 @@ import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayEntrie
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayEntriesBuilder
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.entry
 import com.buzbuz.smartautoclicker.core.common.overlays.internal.keyguard.KeyguardStateDataSource
+import com.buzbuz.smartautoclicker.core.common.overlays.internal.window.menu.LocalScreenOverlayWindow
 import com.buzbuz.smartautoclicker.core.common.overlays.internal.window.menu.OverlayMenuPositionDataSource
+import com.buzbuz.smartautoclicker.core.common.overlays.internal.window.menu.ScreenOverlayWindow
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 
 import io.mockk.every
@@ -118,6 +123,10 @@ class OverlayWindowsIntegrationTests {
     private var dialogBackHandled: Int = 0
     private val menuKeyEvents: MutableList<KeyEvent> = mutableListOf()
     private var isScreenOverlayVisible: Boolean = true
+    private var isScreenOverlayTouchable: Boolean by mutableStateOf(true)
+    private var showSecondScreenOverlay: Boolean by mutableStateOf(false)
+    private var isSecondScreenOverlayTouchable: Boolean by mutableStateOf(true)
+    private var lastScreenOverlayWindow: ScreenOverlayWindow? = null
     /** The animation duration scale of the last composed entry, null until composed. */
     private var compositionDurationScale: Float? = null
 
@@ -186,8 +195,17 @@ class OverlayWindowsIntegrationTests {
             }
             entry<SelectorMenu> { destination ->
                 TestContent(destination)
-                ScreenOverlay(visible = isScreenOverlayVisible) {
+                val screenOverlayWindow = LocalScreenOverlayWindow.current
+                LaunchedEffect(screenOverlayWindow) {
+                    lastScreenOverlayWindow = screenOverlayWindow
+                }
+                ScreenOverlay(visible = isScreenOverlayVisible, touchable = isScreenOverlayTouchable) {
                     Box(modifier = Modifier.size(10.dp))
+                }
+                if (showSecondScreenOverlay) {
+                    ScreenOverlay(visible = true, touchable = isSecondScreenOverlayTouchable) {
+                        Box(modifier = Modifier.size(10.dp))
+                    }
                 }
             }
             entry<EventDialog> { destination ->
@@ -592,6 +610,83 @@ class OverlayWindowsIntegrationTests {
 
         assertEquals(View.GONE, addedViews.first().visibility)
     }
+
+    @Test
+    fun `screen overlay window stays visible and not touchable when layer is non-touchable`() {
+        isScreenOverlayVisible = true
+        isScreenOverlayTouchable = false
+        backStack.push(SelectorMenu)
+        advanceBy(ANIMATIONS_MS)
+
+        val overlayView = addedViews.first()
+        overlayView.layout(0, 0, 100, 100)
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertTrue(isScreenOverlayNotTouchable(overlayView))
+        assertFalse(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+    }
+
+    @Test
+    fun `screen overlay window clears and restores not touchable with mixed layers`() {
+        isScreenOverlayVisible = true
+        isScreenOverlayTouchable = false
+        showSecondScreenOverlay = false
+        backStack.push(SelectorMenu)
+        advanceBy(ANIMATIONS_MS)
+
+        val overlayView = addedViews.first()
+        overlayView.layout(0, 0, 100, 100)
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertTrue(isScreenOverlayNotTouchable(overlayView))
+        assertFalse(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+
+        isSecondScreenOverlayTouchable = true
+        showSecondScreenOverlay = true
+        advanceBy(ANIMATIONS_MS)
+
+        overlayView.layout(0, 0, 100, 100)
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertFalse(isScreenOverlayNotTouchable(overlayView))
+        assertTrue(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+
+        showSecondScreenOverlay = false
+        advanceBy(ANIMATIONS_MS)
+
+        overlayView.layout(0, 0, 100, 100)
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertTrue(isScreenOverlayNotTouchable(overlayView))
+        assertFalse(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+    }
+
+    @Test
+    fun `screen overlay window updates not touchable flag when layer touchable toggles`() {
+        isScreenOverlayVisible = true
+        isScreenOverlayTouchable = true
+        backStack.push(SelectorMenu)
+        advanceBy(ANIMATIONS_MS)
+
+        val overlayView = addedViews.first()
+        overlayView.layout(0, 0, 100, 100)
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertFalse(isScreenOverlayNotTouchable(overlayView))
+        assertTrue(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+
+        isScreenOverlayTouchable = false
+        advanceBy(ANIMATIONS_MS)
+
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertTrue(isScreenOverlayNotTouchable(overlayView))
+        assertFalse(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+
+        isScreenOverlayTouchable = true
+        advanceBy(ANIMATIONS_MS)
+
+        assertEquals(View.VISIBLE, overlayView.visibility)
+        assertFalse(isScreenOverlayNotTouchable(overlayView))
+        assertTrue(checkNotNull(lastScreenOverlayWindow).isUnder(10, 10))
+    }
+
+    private fun isScreenOverlayNotTouchable(overlayView: View): Boolean =
+        ((overlayView.layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
 
     @Test
     fun `back stack changes and entry lifecycles are logged`() {

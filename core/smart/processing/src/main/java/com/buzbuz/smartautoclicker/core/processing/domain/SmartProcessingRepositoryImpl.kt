@@ -193,9 +193,9 @@ internal class SmartProcessingRepositoryImpl @Inject constructor(
         _scenarioId.value = null
     }
 
-    override suspend fun tryEvent(context: Context, scenario: Scenario, event: Event) {
+    override suspend fun tryEvent(context: Context, scenario: Scenario, event: Event, dryRun: Boolean) {
         val counters = scenarioRepository.getCounters(scenario.id.databaseId)
-        val triedElement = ImageEventTry(scenario, counters, event)
+        val triedElement = ImageEventTry(scenario, counters, event, dryRun = dryRun)
 
         tryElement(
             context,

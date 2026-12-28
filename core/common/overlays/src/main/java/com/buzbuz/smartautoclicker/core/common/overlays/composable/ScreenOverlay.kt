@@ -52,10 +52,12 @@ import com.buzbuz.smartautoclicker.core.common.overlays.internal.window.menu.rem
  * menu is hidden. Hoist the state worth keeping in the menu composable.
  *
  * @param visible false to hide the content immediately, letting the touches reach the application below.
+ * @param touchable false to keep the content displayed while letting touches pass through to the application below.
  */
 @Composable
 fun ScreenOverlay(
     visible: Boolean = true,
+    touchable: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val window = LocalScreenOverlayWindow.current
@@ -74,6 +76,7 @@ fun ScreenOverlay(
     val currentEntryLocals by rememberUpdatedState(entryLocals)
     val currentContent by rememberUpdatedState(content)
     val currentVisible by rememberUpdatedState(visible)
+    val currentTouchable by rememberUpdatedState(touchable)
     val currentAlpha by rememberUpdatedState(alpha)
 
     val layerHolder = remember { arrayOfNulls<ScreenOverlayLayer>(1) }
@@ -85,6 +88,7 @@ fun ScreenOverlay(
                 }
             }
         }
+        layer?.setTouchable(currentTouchable)
         layer?.setVisible(currentVisible)
         layerHolder[0] = layer
 
@@ -94,6 +98,7 @@ fun ScreenOverlay(
         }
     }
     SideEffect {
+        layerHolder[0]?.setTouchable(touchable)
         layerHolder[0]?.setVisible(visible)
     }
 }

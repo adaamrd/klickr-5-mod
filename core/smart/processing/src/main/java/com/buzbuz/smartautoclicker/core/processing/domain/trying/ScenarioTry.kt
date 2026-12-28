@@ -50,6 +50,7 @@ internal class ImageEventTry(
     override val scenario: Scenario,
     override val counters: List<Counter>,
     val event: Event,
+    private val dryRun: Boolean = true,
 ) : ScenarioTry() {
 
     override val eventGroups: List<EventGroup> = listOf(getTestEventGroup(listOf(getTestEvent())))
@@ -58,7 +59,8 @@ internal class ImageEventTry(
         event.copy(
             groupId = Identifier(databaseId = 1),
             enabledOnStart = true,
-            actions = event.actions.filter { action -> action.canBeTried() }
+            actions = if (dryRun) emptyList() else event.actions.filter { action -> action.canBeTried() },
+            cooldownMs = if (dryRun) event.cooldownMs else maxOf(event.cooldownMs, MIN_TRY_COOLDOWN_MS),
         )
 
     private fun Action.canBeTried(): Boolean =
@@ -142,3 +144,5 @@ internal class ActionTry(
             priority = 0,
         )
 }
+
+private const val MIN_TRY_COOLDOWN_MS = 500L

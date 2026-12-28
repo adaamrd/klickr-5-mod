@@ -98,7 +98,7 @@ class TryEventViewModelTest {
         val event = screenEvent()
         createViewModel(event)
 
-        coVerify(exactly = 1) { mockTryElement.tryEvent(context, mockScenario, event) }
+        coVerify(exactly = 1) { mockTryElement.tryEvent(context, mockScenario, event, true) }
         verify { mockTryElement.results(1500.milliseconds) }
     }
 
@@ -109,6 +109,7 @@ class TryEventViewModelTest {
 
         assertNull(viewModel.uiState.value.result)
         assertTrue(viewModel.uiState.value.isOverlayVisible)
+        assertTrue(viewModel.uiState.value.isDryRun)
     }
 
     @Test
@@ -216,6 +217,41 @@ class TryEventViewModelTest {
 
         viewModel.toggleOverlayVisibility()
         assertTrue(viewModel.uiState.value.isOverlayVisible)
+    }
+
+    @Test
+    fun `dry run occurrence keeps original event action icons displayed`() = runTest {
+        val originalEvent = screenEvent(actions = listOf(mockk<Click>(), mockk<Pause>()))
+        val dryRunEvent = screenEvent(actions = emptyList())
+        createViewModel(originalEvent)
+        collectUiState()
+
+        results.value = occurrence(event = dryRunEvent, fulfilled = true)
+
+        assertEquals(
+            listOf(TryEventActionsItem(R.drawable.ic_action_click), TryEventActionsItem(R.drawable.ic_action_pause)),
+            viewModel.uiState.value.result?.actions,
+        )
+    }
+
+    @Test
+    fun `toggle dry run stops previous try and restarts with flipped flag`() = runTest {
+        val event = screenEvent()
+        createViewModel(event)
+        collectUiState()
+
+        assertTrue(viewModel.uiState.value.isDryRun)
+        coVerify(exactly = 1) { mockTryElement.tryEvent(context, mockScenario, event, true) }
+
+        viewModel.toggleDryRun()
+        assertFalse(viewModel.uiState.value.isDryRun)
+        verify(exactly = 1) { mockTryElement.stop() }
+        coVerify(exactly = 1) { mockTryElement.tryEvent(context, mockScenario, event, false) }
+
+        viewModel.toggleDryRun()
+        assertTrue(viewModel.uiState.value.isDryRun)
+        verify(exactly = 2) { mockTryElement.stop() }
+        coVerify(exactly = 2) { mockTryElement.tryEvent(context, mockScenario, event, true) }
     }
 
     @Test

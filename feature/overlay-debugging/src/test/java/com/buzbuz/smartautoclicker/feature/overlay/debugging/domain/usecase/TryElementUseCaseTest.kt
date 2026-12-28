@@ -98,11 +98,21 @@ class TryElementUseCaseTest {
 
         advanceTimeBy(499.milliseconds)
         runCurrent()
-        coVerify(exactly = 0) { mockSmartProcessingRepository.tryEvent(any(), any(), any()) }
+        coVerify(exactly = 0) { mockSmartProcessingRepository.tryEvent(any(), any(), any(), any()) }
 
         advanceTimeBy(1.milliseconds)
         runCurrent()
-        coVerify(exactly = 1) { mockSmartProcessingRepository.tryEvent(mockContext, mockScenario, event) }
+        coVerify(exactly = 1) { mockSmartProcessingRepository.tryEvent(mockContext, mockScenario, event, true) }
+    }
+
+    @Test
+    fun `try event forwards explicit dry run flag`() = runTest {
+        val event: Event = mockk()
+        launch { useCase.tryEvent(mockContext, mockScenario, event, dryRun = false) }
+
+        advanceTimeBy(500.milliseconds)
+        runCurrent()
+        coVerify(exactly = 1) { mockSmartProcessingRepository.tryEvent(mockContext, mockScenario, event, false) }
     }
 
     @Test

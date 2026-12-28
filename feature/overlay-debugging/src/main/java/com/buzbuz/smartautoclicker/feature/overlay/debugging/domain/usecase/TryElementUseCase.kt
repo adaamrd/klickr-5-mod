@@ -55,9 +55,9 @@ class TryElementUseCase @Inject constructor(
         getDebugLiveDetectionResult(minDisplayDuration = minDisplayDuration, filterNotFulfilled = false)
             .combine(isTrying) { result, trying -> if (trying) result else null }
 
-    suspend fun tryEvent(context: Context, scenario: Scenario, event: Event) {
+    suspend fun tryEvent(context: Context, scenario: Scenario, event: Event, dryRun: Boolean = true) {
         delay(TRY_START_DELAY)
-        smartProcessingRepository.tryEvent(context, scenario, event)
+        smartProcessingRepository.tryEvent(context, scenario, event, dryRun = dryRun)
     }
 
     suspend fun tryScreenCondition(context: Context, scenario: Scenario, condition: ScreenCondition) {

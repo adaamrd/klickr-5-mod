@@ -104,8 +104,9 @@ interface SmartProcessingRepository : Dumpable {
      * @param context the Android context.
      * @param scenario the original scenario containing the event to test
      * @param event the event to be tested.
+     * @param dryRun true to run detection only without executing the event actions.
      */
-    suspend fun tryEvent(context: Context, scenario: Scenario, event: Event)
+    suspend fun tryEvent(context: Context, scenario: Scenario, event: Event, dryRun: Boolean = true)
 
     /**
      * Creates a dedicated scenario containing only an [Event] with the [ScreenCondition] to be tested.

@@ -140,22 +140,24 @@ internal class ScreenOverlayWindow(
     }
 
     override fun isUnder(x: Int, y: Int): Boolean =
-        rootView?.let { it.visibility == View.VISIBLE && it.isUnder(x, y) } == true
+        (layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0 &&
+            rootView?.let { it.visibility == View.VISIBLE && it.isUnder(x, y) } == true
 
     override fun dispatchScreenTouchEvent(screenEvent: MotionEvent) {
         rootView?.dispatchScreenTouchEvent(screenEvent)
     }
 
-    /** Touches go through the window while it displays nothing. */
+    /** Touches go through the window while it displays nothing or only non-touchable layers. */
     private fun updateWindowVisibility() {
         val root = rootView ?: return
 
         val shown = layers.any(ScreenOverlayLayer::isVisible)
-        val flags = if (shown) SCREEN_OVERLAY_SHOWN_FLAGS else SCREEN_OVERLAY_HIDDEN_FLAGS
+        val touchable = layers.any { it.isVisible && it.isTouchable }
+        val flags = if (shown && touchable) SCREEN_OVERLAY_SHOWN_FLAGS else SCREEN_OVERLAY_HIDDEN_FLAGS
         root.visibility = if (shown) View.VISIBLE else View.GONE
 
         if (layoutParams.flags == flags) return
-        Log.d(TAG, "Window ${if (shown) "shown" else "hidden"}")
+        Log.d(TAG, "Window ${if (shown) "shown (touchable=$touchable)" else "hidden"}")
         layoutParams.flags = flags
         windowManager.updateViewLayout(root, layoutParams)
     }
@@ -184,6 +186,9 @@ internal class ScreenOverlayLayer(
     var isVisible: Boolean = false
         private set
 
+    var isTouchable: Boolean = true
+        private set
+
     /** Not animated: once hidden, the touches must immediately reach the application below. */
     @MainThread
     fun setVisible(visible: Boolean) {
@@ -191,6 +196,15 @@ internal class ScreenOverlayLayer(
 
         isVisible = visible
         composeView.visibility = if (visible) View.VISIBLE else View.GONE
+        onVisibilityChanged()
+    }
+
+    /** Not animated: when non-touchable, touches must immediately pass through to the application below. */
+    @MainThread
+    fun setTouchable(touchable: Boolean) {
+        if (isTouchable == touchable) return
+
+        isTouchable = touchable
         onVisibilityChanged()
     }
 }

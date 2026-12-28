@@ -36,14 +36,14 @@ import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.uist
  * Draws the borders of the detected areas over the screen, green for the positive results and red for the negative
  * ones. Only usable in the content of a MenuDestination.
  *
- * @param visible false to hide the results, letting the touches reach the application below.
+ * @param visible false to hide the results. Touches always pass through to the application below.
  */
 @Composable
 internal fun DetectionResultsScreenOverlay(
     results: List<ScreenConditionResultUiState>,
     visible: Boolean,
 ) {
-    ScreenOverlay(visible = visible) {
+    ScreenOverlay(visible = visible, touchable = false) {
         DetectionResultsCanvas(results = results)
     }
 }

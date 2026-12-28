@@ -37,6 +37,7 @@ import com.buzbuz.smartautoclicker.feature.overlay.debugging.utils.getDebugIconR
 
 import dagger.hilt.android.qualifiers.ApplicationContext
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +51,7 @@ import kotlin.time.Duration.Companion.milliseconds
 /** ViewModel for the [TryEventScreen]. The try is started once created, and stopped once cleared. */
 @OverlayViewModel
 class TryEventViewModel @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     destination: OverlayDestination,
     private val tryElement: TryElementUseCase,
 ) : ViewModel() {
@@ -58,19 +59,28 @@ class TryEventViewModel @Inject constructor(
     private val args = destination as TryEventDestination
 
     private val isOverlayVisible: MutableStateFlow<Boolean> = MutableStateFlow(true)
+    private val isDryRun: MutableStateFlow<Boolean> = MutableStateFlow(true)
+    private var tryJob: Job? = null
 
     val uiState: StateFlow<TryEventUiState> = combine(
         tryElement.results(minDisplayDuration = POSITIVE_VALUE_DISPLAY_TIMEOUT),
         isOverlayVisible,
-    ) { result, visible ->
-        TryEventUiState(result = result?.toUiState(context), isOverlayVisible = visible)
+        isDryRun,
+    ) { result, visible, dryRun ->
+        TryEventUiState(
+            result = result?.toUiState(context, args.event.actions),
+            isOverlayVisible = visible,
+            isDryRun = dryRun,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TryEventUiState())
 
     init {
-        viewModelScope.launch { tryElement.tryEvent(context, args.scenario, args.event) }
+        startTry(isDryRun.value)
     }
 
     fun stopTry() {
+        tryJob?.cancel()
+        tryJob = null
         tryElement.stop()
     }
 
@@ -78,19 +88,33 @@ class TryEventViewModel @Inject constructor(
         isOverlayVisible.value = !isOverlayVisible.value
     }
 
-    override fun onCleared() {
+    fun toggleDryRun() {
+        val newDryRun = !isDryRun.value
+        isDryRun.value = newDryRun
+        tryJob?.cancel()
         tryElement.stop()
+        startTry(newDryRun)
+    }
+
+    private fun startTry(dryRun: Boolean) {
+        tryJob = viewModelScope.launch {
+            tryElement.tryEvent(context, args.scenario, args.event, dryRun = dryRun)
+        }
+    }
+
+    override fun onCleared() {
+        stopTry()
     }
 }
 
-private fun DebugLiveEventOccurrence.toUiState(context: Context): EventResultUiState =
+private fun DebugLiveEventOccurrence.toUiState(context: Context, fallbackActions: List<Action>): EventResultUiState =
     EventResultUiState(
         eventIcon = R.drawable.ic_condition,
         eventFulfilled = fulfilled,
         eventName = event.name,
         eventConditionExpression = event.conditions.getConditionExpressionDisplayText(context),
         eventDuration = context.getDurationText(processingDurationMs),
-        actions = event.actions.toActionItems(),
+        actions = event.actions.ifEmpty { fallbackActions }.toActionItems(),
         detectionResults = conditionsResults.toUiState(),
     )
 

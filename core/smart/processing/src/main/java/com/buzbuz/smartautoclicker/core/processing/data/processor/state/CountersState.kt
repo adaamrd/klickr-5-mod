@@ -28,11 +28,13 @@ interface ICountersState {
 internal class CountersState(
     counters: List<Counter>,
     private val listener: SmartProcessingListener?,
+    initialValues: Map<String, Double> = emptyMap(),
+    private val onCounterChanged: ((String, Double) -> Unit)? = null,
 ) : ICountersState {
 
     private val counterMap: MutableMap<String, Double> = mutableMapOf<String, Double>().apply {
         counters.forEach { counter ->
-            put(counter.counterName, counter.defaultValue)
+            put(counter.counterName, initialValues[counter.counterName] ?: counter.defaultValue)
         }
     }
 
@@ -44,6 +46,7 @@ internal class CountersState(
 
         // Values are initialized with starting value, previous should never be null
         val previous = counterMap.put(counterName, value) ?: return
+        onCounterChanged?.invoke(counterName, value)
         listener?.onCounterValueChanged(counterName, previous, value)
     }
 }

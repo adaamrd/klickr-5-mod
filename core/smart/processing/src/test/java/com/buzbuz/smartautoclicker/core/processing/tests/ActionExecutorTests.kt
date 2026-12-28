@@ -29,6 +29,7 @@ import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.common.actions.AndroidActionExecutor
 import com.buzbuz.smartautoclicker.core.common.actions.model.BuiltGesture
 import com.buzbuz.smartautoclicker.core.common.actions.model.HeldPointer
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.domain.model.EXACT
 import com.buzbuz.smartautoclicker.core.domain.model.action.Action
 import com.buzbuz.smartautoclicker.core.domain.model.action.ChangeCounter
@@ -1059,5 +1060,137 @@ class ActionExecutorTests {
         actionExecutor.executeActions(event, results)
 
         verify(mockProcessingState, never()).setCounterValue(any(), any())
+    }
+
+    @Test
+    fun executeActions_abortChainTrueInitially_executesNoActions() = runTest {
+        val event = getNewDefaultEvent(
+            actions = listOf(
+                getNewDefaultClickUserPos(1),
+                getNewDefaultClickUserPos(2),
+            ),
+        )
+
+        actionExecutor.executeActions(
+            event = event,
+            results = ConditionsResults(),
+            shouldAbortChain = { true },
+        )
+
+        verify(mockAndroidExecutor, never()).dispatchBuiltGesture(anyNotNull())
+        verifyNoInteractions(mockProcessingState)
+    }
+
+    @Test
+    fun executeActions_abortChainBecomesTrueDuringChain_stopsRemainingActions() = runTest {
+        var shouldAbort = false
+        mockWhen(mockAndroidExecutor.dispatchBuiltGesture(anyNotNull())).doAnswer {
+            shouldAbort = true
+        }
+        val toggleEvent = getNewToggleEvent(toggleAll = true, toggleAllType = ToggleEvent.ToggleType.ENABLE)
+        val event = getNewDefaultEvent(
+            actions = listOf(
+                getNewDefaultClickUserPos(1),
+                toggleEvent,
+                getNewDefaultClickUserPos(2),
+            ),
+        )
+
+        actionExecutor.executeActions(
+            event = event,
+            results = ConditionsResults(),
+            shouldAbortChain = { shouldAbort },
+        )
+
+        verify(mockAndroidExecutor, times(1)).dispatchBuiltGesture(anyNotNull())
+        verifyNoInteractions(mockProcessingState)
+    }
+
+    @Test
+    fun executeActions_abortChainOnToggleEvent_doesNotTouchProcessingStateExtraMethods() = runTest {
+        val toggleEvent = getNewToggleEvent(
+            eventToggles = listOf(
+                getNewEventToggle(1L, ToggleTarget.EVENT, TEST_TARGET_EVENT_ID, ToggleEvent.ToggleType.ENABLE),
+            ),
+        )
+
+        actionExecutor.executeActions(
+            event = getNewDefaultEvent(actions = listOf(toggleEvent)),
+            results = ConditionsResults(),
+            shouldAbortChain = { false },
+        )
+
+        verify(mockProcessingState).enableEvent(TEST_TARGET_EVENT_ID)
+        verifyNoMoreInteractions(mockProcessingState)
+    }
+
+    @Test
+    fun executeActions_withHumanizerConfigAndRandomizeFalse_preservesExactClickAndPause() = runTest {
+        val humanizer = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 20,
+            durationJitterPercent = 25,
+            pauseJitterPercent = 30,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.1f,
+        )
+        actionExecutor = ActionExecutor(
+            mockAndroidExecutor,
+            mockProcessingState,
+            TestThirdPartyRepository,
+            randomize = false,
+            humanizerConfig = humanizer,
+        )
+        val event = getNewDefaultEvent(
+            actions = listOf(
+                getNewDefaultClickUserPos(1, duration = TEST_DURATION),
+                getNewDefaultPause(2),
+            ),
+        )
+
+        actionExecutor.executeActions(event, ConditionsResults())
+
+        val gestureCaptor = argumentCaptor<BuiltGesture>()
+        verify(mockAndroidExecutor).dispatchBuiltGesture(gestureCaptor.capture())
+        assertActionGesture(gestureCaptor.lastValue)
+        assertClickPosition(gestureCaptor.lastValue, TEST_X1, TEST_Y1)
+        assertEquals(TEST_DURATION, testScheduler.currentTime)
+    }
+
+    @Test
+    fun executeActions_withHumanizerConfigAndRandomizeTrue_executesClickAndPauseWithinConfig() = runTest {
+        val humanizer = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 12,
+            durationJitterPercent = 15,
+            pauseJitterPercent = 20,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.08f,
+        )
+        actionExecutor = ActionExecutor(
+            mockAndroidExecutor,
+            mockProcessingState,
+            TestThirdPartyRepository,
+            randomize = true,
+            humanizerConfig = humanizer,
+        )
+        val baseDurationMs = 100L
+        val event = getNewDefaultEvent(
+            actions = listOf(
+                getNewDefaultClickUserPos(1, duration = baseDurationMs),
+                Pause(Identifier(databaseId = 2L), TEST_EVENT_ID, TEST_NAME, 1, baseDurationMs),
+            ),
+        )
+
+        actionExecutor.executeActions(event, ConditionsResults())
+
+        val gestureCaptor = argumentCaptor<BuiltGesture>()
+        verify(mockAndroidExecutor).dispatchBuiltGesture(gestureCaptor.capture())
+        val stroke = gestureCaptor.lastValue.toClickGesture().getStroke(0)
+        val point = shadowOf(stroke.path).points.first()
+        assertTrue("Expected x within configured offset, got ${point.x}", point.x >= 0f && point.x <= TEST_X1 + 12f)
+        assertTrue("Expected y within configured offset, got ${point.y}", point.y >= TEST_Y1 - 12f && point.y <= TEST_Y1 + 12f)
+        assertTrue("Expected stroke duration in 85..115ms, got ${stroke.duration}", stroke.duration in 85L..115L)
+        assertTrue("Expected pause duration in 80..120ms, got ${testScheduler.currentTime}", testScheduler.currentTime in 80L..120L)
     }
 }

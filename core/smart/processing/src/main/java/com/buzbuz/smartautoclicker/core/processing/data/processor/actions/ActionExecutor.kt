@@ -25,6 +25,7 @@ import com.buzbuz.smartautoclicker.core.common.actions.AndroidActionExecutor
 import com.buzbuz.smartautoclicker.core.common.actions.gesture.builder.AndroidGestureBuilder
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 import com.buzbuz.smartautoclicker.core.common.actions.model.ActionNotificationRequest
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.text.findCounterReferences
 import com.buzbuz.smartautoclicker.core.common.actions.text.replaceCounterReferences
 import com.buzbuz.smartautoclicker.core.common.actions.utils.getPauseDurationMs
@@ -62,6 +63,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * @param thirdPartyRepository provides the access to the third party apps.
  * @param randomize true to randomize the actions values a bit (positions, timers...), false to be precise.
  * @param currentTimeMs provides the current time in milliseconds, used to time the [Hold.ForDuration].
+ * @param humanizerConfig optional humanization parameters applied to gestures and pauses.
  */
 internal class ActionExecutor(
     private val androidExecutor: AndroidActionExecutor,
@@ -70,6 +72,7 @@ internal class ActionExecutor(
     randomize: Boolean,
     private val unblockWorkaroundEnabled: Boolean = false,
     private val currentTimeMs: () -> Long = System::currentTimeMillis,
+    private val humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
 ) {
 
     init { androidExecutor.resetState() }
@@ -77,7 +80,7 @@ internal class ActionExecutor(
     private val random: Random? =
         if (randomize) Random(System.currentTimeMillis()) else null
 
-    private val gestureBuilder: AndroidGestureBuilder = AndroidGestureBuilder(random)
+    private val gestureBuilder: AndroidGestureBuilder = AndroidGestureBuilder(random, humanizerConfig)
     private val fingerResolver: FingerResolver = FingerResolver(processingState, gestureBuilder)
 
 
@@ -101,13 +104,16 @@ internal class ActionExecutor(
      * @param event the event to execute the actions of.
      * @param results the results of the conditions detection for this event, if any.
      * @param onHoldDurationElapsed called when the time of the [Hold.ForDuration] of the held pointer has elapsed.
+     * @param shouldAbortChain checked before each action; stops executing remaining actions when true.
      */
     suspend fun executeActions(
         event: Event,
         results: ConditionsResults? = null,
         onHoldDurationElapsed: suspend () -> Unit = {},
+        shouldAbortChain: () -> Boolean = { false },
     ) {
         event.actions.forEach { action ->
+            if (shouldAbortChain()) return
             if (isHeldDurationElapsed()) onHoldDurationElapsed()
 
             when (action) {
@@ -230,7 +236,7 @@ internal class ActionExecutor(
      * @param pause the pause to be executed.
      */
     private suspend fun executePause(pause: Pause, onHoldDurationElapsed: suspend () -> Unit) {
-        val pauseDurationMs = pause.pauseDuration!!.getPauseDurationMs(random)
+        val pauseDurationMs = pause.pauseDuration!!.getPauseDurationMs(random, humanizerConfig)
         val holdRemainingMs = getHeldDurationRemainingMs()
 
         if (holdRemainingMs == null || holdRemainingMs >= pauseDurationMs) {

@@ -16,9 +16,15 @@
  */
 package com.buzbuz.smartautoclicker.core.settings.engine
 
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.core.settings.engine.data.ScenarioSortSettingsDataSource
 import com.buzbuz.smartautoclicker.core.settings.engine.data.SettingsDataSource
 
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -30,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -42,6 +49,12 @@ class SettingsRepositoryImplTests {
     private val showOnLockScreenFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
     private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
+    private val adaptiveFpsEnabledFlow = MutableStateFlow(true)
+    private val humanizerProfileFlow = MutableStateFlow(HumanizerProfile())
+    private val touchGracePauseSettingsFlow = MutableStateFlow(TouchGracePauseSettings())
+    private val freezeWatchdogSettingsFlow = MutableStateFlow(FreezeWatchdogSettings())
+    private val stepConfirmSettingsFlow = MutableStateFlow(StepConfirmSettings())
+    private val safetyGuardSettingsFlow = MutableStateFlow(SafetyGuardSettings())
 
     private val mockDataSource: SettingsDataSource = mockk(relaxed = true)
     private val mockSortDataSource: ScenarioSortSettingsDataSource = mockk()
@@ -57,6 +70,12 @@ class SettingsRepositoryImplTests {
         every { mockDataSource.isInputBlockWorkaroundEnabled() } returns inputBlockWorkaroundFlow
         every { mockDataSource.showOnLockScreen() } returns showOnLockScreenFlow
         every { mockDataSource.isAutoAccessibilityEnabled() } returns autoAccessibilityEnabledFlow
+        every { mockDataSource.isAdaptiveFpsEnabled() } returns adaptiveFpsEnabledFlow
+        every { mockDataSource.humanizerProfile() } returns humanizerProfileFlow
+        every { mockDataSource.touchGracePauseSettings() } returns touchGracePauseSettingsFlow
+        every { mockDataSource.freezeWatchdogSettings() } returns freezeWatchdogSettingsFlow
+        every { mockDataSource.stepConfirmSettings() } returns stepConfirmSettingsFlow
+        every { mockDataSource.safetyGuardSettings() } returns safetyGuardSettingsFlow
         every { mockSortDataSource.getSortConfig() } returns emptyFlow()
 
         repository = SettingsRepositoryImpl(
@@ -145,5 +164,79 @@ class SettingsRepositoryImplTests {
         repository.toggleAutoAccessibility()
 
         coVerify(exactly = 1) { mockDataSource.toggleAutoAccessibility() }
+    }
+
+    @Test
+    fun `isAdaptiveFpsEnabled defaults to true and reflects updates`() = runTest {
+        assertTrue(repository.isAdaptiveFpsEnabled())
+
+        adaptiveFpsEnabledFlow.value = false
+        assertFalse(repository.isAdaptiveFpsEnabled())
+        assertFalse(repository.isAdaptiveFpsEnabledFlow.first())
+
+        repository.toggleAdaptiveFps()
+        coVerify(exactly = 1) { mockDataSource.toggleAdaptiveFps() }
+    }
+
+    @Test
+    fun `humanizerProfile reflects updates and delegates setter`() = runTest {
+        val profile = HumanizerProfile(enabled = true, positionOffsetPx = 20)
+        humanizerProfileFlow.value = profile
+
+        assertEquals(profile, repository.getHumanizerProfile())
+        assertEquals(profile, repository.humanizerProfileFlow.first())
+
+        repository.setHumanizerProfile(profile)
+        coVerify(exactly = 1) { mockDataSource.setHumanizerProfile(profile) }
+    }
+
+    @Test
+    fun `reliability settings reflect updates and delegate setters`() = runTest {
+        val touchGrace = TouchGracePauseSettings(enabled = true, pauseDurationMs = 3_000L)
+        val watchdog = FreezeWatchdogSettings(enabled = true, timeoutSeconds = 60, recoveryGroupId = 5L)
+        val stepConfirm = StepConfirmSettings(enabled = true, maxWaitMs = 4_000L)
+        val safetyGuard = SafetyGuardSettings(enabled = true, watchedCounterName = "coins", maxCounterValue = 500.0)
+
+        touchGracePauseSettingsFlow.value = touchGrace
+        freezeWatchdogSettingsFlow.value = watchdog
+        stepConfirmSettingsFlow.value = stepConfirm
+        safetyGuardSettingsFlow.value = safetyGuard
+
+        assertEquals(touchGrace, repository.getTouchGracePauseSettings())
+        assertEquals(touchGrace, repository.touchGracePauseSettingsFlow.first())
+        assertEquals(watchdog, repository.getFreezeWatchdogSettings())
+        assertEquals(watchdog, repository.freezeWatchdogSettingsFlow.first())
+        assertEquals(stepConfirm, repository.getStepConfirmSettings())
+        assertEquals(stepConfirm, repository.stepConfirmSettingsFlow.first())
+        assertEquals(safetyGuard, repository.getSafetyGuardSettings())
+        assertEquals(safetyGuard, repository.safetyGuardSettingsFlow.first())
+
+        repository.setTouchGracePauseSettings(touchGrace)
+        repository.setFreezeWatchdogSettings(watchdog)
+        repository.setStepConfirmSettings(stepConfirm)
+        repository.setSafetyGuardSettings(safetyGuard)
+
+        coVerify(exactly = 1) { mockDataSource.setTouchGracePauseSettings(touchGrace) }
+        coVerify(exactly = 1) { mockDataSource.setFreezeWatchdogSettings(watchdog) }
+        coVerify(exactly = 1) { mockDataSource.setStepConfirmSettings(stepConfirm) }
+        coVerify(exactly = 1) { mockDataSource.setSafetyGuardSettings(safetyGuard) }
+    }
+
+    @Test
+    fun `persistent counter operations delegate to data source`() = runTest {
+        val names = setOf("wins", "spent")
+        val values = mapOf("wins" to 3.0, "spent" to 120.5)
+        coEvery { mockDataSource.getPersistentCounterNames(7L) } returns names
+        coEvery { mockDataSource.getCounterCheckpoints(7L) } returns values
+
+        assertEquals(names, repository.getPersistentCounterNames(7L))
+        repository.setPersistentCounterNames(7L, names)
+        assertEquals(values, repository.getCounterCheckpoints(7L))
+        repository.saveCounterCheckpoints(7L, values)
+        repository.clearCounterCheckpoints(7L)
+
+        coVerify(exactly = 1) { mockDataSource.setPersistentCounterNames(7L, names) }
+        coVerify(exactly = 1) { mockDataSource.saveCounterCheckpoints(7L, values) }
+        coVerify(exactly = 1) { mockDataSource.clearCounterCheckpoints(7L) }
     }
 }

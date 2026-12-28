@@ -24,6 +24,7 @@ import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.AndroidGestureBuilderCurrent
 import com.buzbuz.smartautoclicker.core.common.actions.model.BuiltGesture
 import com.buzbuz.smartautoclicker.core.common.actions.model.HeldPointer
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 
 import kotlin.random.Random
@@ -76,7 +77,11 @@ interface AndroidGestureBuilder {
  * Creates a new [AndroidGestureBuilder] for the Android version of the device.
  *
  * @param random the source for the randomization of positions and durations, or null for exact values.
+ * @param humanizerConfig optional humanization parameters applied when enabled; defaults to [HumanizerConfig.LEGACY].
  */
-fun AndroidGestureBuilder(random: Random?): AndroidGestureBuilder =
+fun AndroidGestureBuilder(
+    random: Random?,
+    humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
+): AndroidGestureBuilder =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) AndroidGestureBuilderCurrent(random)
     else AndroidGestureBuilderCompat24(random)

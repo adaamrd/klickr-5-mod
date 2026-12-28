@@ -16,8 +16,13 @@
  */
 package com.buzbuz.smartautoclicker.core.settings.domain
 
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.ScenarioSortSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.ScenarioSortType
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import kotlinx.coroutines.flow.Flow
 
 /** Keep track of the app user settings. */
@@ -57,6 +62,50 @@ interface SettingsRepository {
     fun isAutoAccessibilityEnabled(): Boolean
     fun toggleAutoAccessibility()
 
+    /** Allows adaptive frame rate throttling during detection. True by default. */
+    val isAdaptiveFpsEnabledFlow: Flow<Boolean>
+    fun isAdaptiveFpsEnabled(): Boolean
+    fun toggleAdaptiveFps()
+
+    /** Humanization profile applied to gestures and pauses. Disabled by default. */
+    val humanizerProfileFlow: Flow<HumanizerProfile>
+    fun getHumanizerProfile(): HumanizerProfile
+    fun setHumanizerProfile(profile: HumanizerProfile)
+
+    /** Settings for pausing automation after genuine user touches. Disabled by default. */
+    val touchGracePauseSettingsFlow: Flow<TouchGracePauseSettings>
+    fun getTouchGracePauseSettings(): TouchGracePauseSettings
+    fun setTouchGracePauseSettings(settings: TouchGracePauseSettings)
+
+    /** Settings for detecting frozen screen frames. Disabled by default. */
+    val freezeWatchdogSettingsFlow: Flow<FreezeWatchdogSettings>
+    fun getFreezeWatchdogSettings(): FreezeWatchdogSettings
+    fun setFreezeWatchdogSettings(settings: FreezeWatchdogSettings)
+
+    /** Settings for waiting until trigger conditions disappear before continuing. Disabled by default. */
+    val stepConfirmSettingsFlow: Flow<StepConfirmSettings>
+    fun getStepConfirmSettings(): StepConfirmSettings
+    fun setStepConfirmSettings(settings: StepConfirmSettings)
+
+    /** Settings for stopping automation when a watched counter reaches a limit. Disabled by default. */
+    val safetyGuardSettingsFlow: Flow<SafetyGuardSettings>
+    fun getSafetyGuardSettings(): SafetyGuardSettings
+    fun setSafetyGuardSettings(settings: SafetyGuardSettings)
+
+    /** Names of counters persisted across runs for the given [scenarioId]. */
+    suspend fun getPersistentCounterNames(scenarioId: Long): Set<String>
+
+    /** Replace the set of persistent counter names for the given [scenarioId]. */
+    suspend fun setPersistentCounterNames(scenarioId: Long, names: Set<String>)
+
+    /** Last saved checkpoint values for persistent counters of [scenarioId]. */
+    suspend fun getCounterCheckpoints(scenarioId: Long): Map<String, Double>
+
+    /** Persist checkpoint values for persistent counters of [scenarioId]. */
+    suspend fun saveCounterCheckpoints(scenarioId: Long, values: Map<String, Double>)
+
+    /** Remove all saved checkpoint values for [scenarioId]. */
+    suspend fun clearCounterCheckpoints(scenarioId: Long)
 
     /** Time when the user dismissed the reminder of the Pro purchase grace period, in epoch ms. 0 if never. */
     val proGraceReminderDismissedAtMs: Flow<Long>

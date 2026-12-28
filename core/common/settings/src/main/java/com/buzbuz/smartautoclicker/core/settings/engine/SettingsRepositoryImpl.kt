@@ -19,8 +19,13 @@ package com.buzbuz.smartautoclicker.core.settings.engine
 import com.buzbuz.smartautoclicker.core.base.di.Dispatcher
 import com.buzbuz.smartautoclicker.core.base.di.HiltCoroutineDispatchers
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.ScenarioSortSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.ScenarioSortType
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.core.settings.engine.data.ScenarioSortSettingsDataSource
 import com.buzbuz.smartautoclicker.core.settings.engine.data.SettingsDataSource
 
@@ -73,6 +78,30 @@ internal class SettingsRepositoryImpl @Inject constructor(
     private val _isAutoAccessibilityEnabledFlow: StateFlow<Boolean> = dataSource.isAutoAccessibilityEnabled()
         .stateIn(coroutineScope, SharingStarted.Eagerly, false)
     override val isAutoAccessibilityEnabledFlow: Flow<Boolean> = _isAutoAccessibilityEnabledFlow
+
+    private val _isAdaptiveFpsEnabledFlow: StateFlow<Boolean> = dataSource.isAdaptiveFpsEnabled()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, true)
+    override val isAdaptiveFpsEnabledFlow: Flow<Boolean> = _isAdaptiveFpsEnabledFlow
+
+    private val _humanizerProfileFlow: StateFlow<HumanizerProfile> = dataSource.humanizerProfile()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, SettingsDataSource.defaultHumanizerProfile)
+    override val humanizerProfileFlow: Flow<HumanizerProfile> = _humanizerProfileFlow
+
+    private val _touchGracePauseSettingsFlow: StateFlow<TouchGracePauseSettings> = dataSource.touchGracePauseSettings()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, SettingsDataSource.defaultTouchGracePauseSettings)
+    override val touchGracePauseSettingsFlow: Flow<TouchGracePauseSettings> = _touchGracePauseSettingsFlow
+
+    private val _freezeWatchdogSettingsFlow: StateFlow<FreezeWatchdogSettings> = dataSource.freezeWatchdogSettings()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, SettingsDataSource.defaultFreezeWatchdogSettings)
+    override val freezeWatchdogSettingsFlow: Flow<FreezeWatchdogSettings> = _freezeWatchdogSettingsFlow
+
+    private val _stepConfirmSettingsFlow: StateFlow<StepConfirmSettings> = dataSource.stepConfirmSettings()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, SettingsDataSource.defaultStepConfirmSettings)
+    override val stepConfirmSettingsFlow: Flow<StepConfirmSettings> = _stepConfirmSettingsFlow
+
+    private val _safetyGuardSettingsFlow: StateFlow<SafetyGuardSettings> = dataSource.safetyGuardSettings()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, SettingsDataSource.defaultSafetyGuardSettings)
+    override val safetyGuardSettingsFlow: Flow<SafetyGuardSettings> = _safetyGuardSettingsFlow
 
     override val proGraceReminderDismissedAtMs: Flow<Long> = dataSource.proGraceReminderDismissedAt()
 
@@ -141,6 +170,85 @@ internal class SettingsRepositoryImpl @Inject constructor(
         coroutineScope.launch {
             dataSource.toggleAutoAccessibility()
         }
+    }
+
+
+    override fun isAdaptiveFpsEnabled(): Boolean =
+        _isAdaptiveFpsEnabledFlow.value
+
+    override fun toggleAdaptiveFps() {
+        coroutineScope.launch {
+            dataSource.toggleAdaptiveFps()
+        }
+    }
+
+
+    override fun getHumanizerProfile(): HumanizerProfile =
+        _humanizerProfileFlow.value
+
+    override fun setHumanizerProfile(profile: HumanizerProfile) {
+        coroutineScope.launch {
+            dataSource.setHumanizerProfile(profile)
+        }
+    }
+
+
+    override fun getTouchGracePauseSettings(): TouchGracePauseSettings =
+        _touchGracePauseSettingsFlow.value
+
+    override fun setTouchGracePauseSettings(settings: TouchGracePauseSettings) {
+        coroutineScope.launch {
+            dataSource.setTouchGracePauseSettings(settings)
+        }
+    }
+
+
+    override fun getFreezeWatchdogSettings(): FreezeWatchdogSettings =
+        _freezeWatchdogSettingsFlow.value
+
+    override fun setFreezeWatchdogSettings(settings: FreezeWatchdogSettings) {
+        coroutineScope.launch {
+            dataSource.setFreezeWatchdogSettings(settings)
+        }
+    }
+
+
+    override fun getStepConfirmSettings(): StepConfirmSettings =
+        _stepConfirmSettingsFlow.value
+
+    override fun setStepConfirmSettings(settings: StepConfirmSettings) {
+        coroutineScope.launch {
+            dataSource.setStepConfirmSettings(settings)
+        }
+    }
+
+
+    override fun getSafetyGuardSettings(): SafetyGuardSettings =
+        _safetyGuardSettingsFlow.value
+
+    override fun setSafetyGuardSettings(settings: SafetyGuardSettings) {
+        coroutineScope.launch {
+            dataSource.setSafetyGuardSettings(settings)
+        }
+    }
+
+
+    override suspend fun getPersistentCounterNames(scenarioId: Long): Set<String> =
+        dataSource.getPersistentCounterNames(scenarioId)
+
+    override suspend fun setPersistentCounterNames(scenarioId: Long, names: Set<String>) {
+        dataSource.setPersistentCounterNames(scenarioId, names)
+    }
+
+    override suspend fun getCounterCheckpoints(scenarioId: Long): Map<String, Double> =
+        dataSource.getCounterCheckpoints(scenarioId)
+
+    override suspend fun saveCounterCheckpoints(scenarioId: Long, values: Map<String, Double>) {
+        dataSource.saveCounterCheckpoints(scenarioId, values)
+    }
+
+    override suspend fun clearCounterCheckpoints(scenarioId: Long) {
+        dataSource.clearCounterCheckpoints(scenarioId)
     }
 
 

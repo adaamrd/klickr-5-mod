@@ -67,6 +67,13 @@ interface DisplayRecorder {
     /** @return false if the device can't provide frames from the screen capture, true if it can. */
     suspend fun validateScreenCapture(): Boolean
 
+    /**
+     * Monotonic generation identifier incremented whenever a new frame is acquired from the display.
+     *
+     * Implementations that do not track frame generations return `0L`.
+     */
+    val frameGenerationId: Long get() = 0L
+
     /** @return the last image of the screen, or null if they have been processed. */
     suspend fun acquireLatestBitmap(): Bitmap?
 

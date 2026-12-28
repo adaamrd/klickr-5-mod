@@ -147,6 +147,24 @@ interface AndroidActionExecutor : Dumpable {
      * due to the queuing system).
      */
     fun postNotification(notificationRequest: ActionNotificationRequest)
+
+    /**
+     * Enable or disable user touch grace pause tracking.
+     *
+     * When enabled, genuine user touches outside the app's own gesture window activate a grace pause period.
+     */
+    fun setTouchGracePauseEnabled(enabled: Boolean) = Unit
+
+    /**
+     * @return true if a genuine user touch occurred within the last [graceDurationMs] milliseconds.
+     */
+    fun isUserTouchGraceActive(graceDurationMs: Long): Boolean = false
+
+    /** Ensure user touch watching is started if required by a held pointer or touch grace pause. */
+    fun startUserTouchWatchingIfNeeded() = Unit
+
+    /** Stop user touch watching if neither touch grace pause nor a held pointer requires it. */
+    fun stopUserTouchWatchingIfNotHeld() = Unit
 }
 
 /** The maximum supported duration for a gesture. This limitation comes from Android GestureStroke API.  */

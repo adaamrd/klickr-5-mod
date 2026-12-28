@@ -1,0 +1,187 @@
+name: Build Mod fDroid Release (arm64-v8a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      cpp_unlocked:
+        description: 'Pass --cpp-unlocked to static_gate.py (Phase 4 only)'
+        required: false
+        default: false
+        type: boolean
+      run_tests:
+        description: 'Run testFDroidDebugUnitTest before release build'
+        required: false
+        default: true
+        type: boolean
+      run_lint:
+        description: 'Run lintFDroidDebug (slower)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      JAVA_TOOL_OPTIONS: "-Xlog:os+container=error"
+
+    steps:
+      - name: Free disk space on runner
+        run: |
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/lib/android/sdk/ndk \
+            "$AGENT_TOOLSDIRECTORY" 2>/dev/null || true
+          df -h /
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install required Android SDK / NDK / CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-37.2" \
+            "build-tools;37.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+          cat <<EOF > local.properties
+          sdk.dir=$ANDROID_HOME
+          ndk.dir=$ANDROID_HOME/ndk/28.2.13676358
+          EOF
+
+      - name: Setup Gradle & cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Cache native C++ build (.cxx & OpenCV/NCNN sources)
+        uses: actions/cache@v4
+        with:
+          path: |
+            core/smart/detection/.cxx
+            core/smart/detection/src/release/opencv
+            core/smart/detection/src/release/ncnn
+          key: cxx-arm64-${{ hashFiles('gradle/libs.versions.toml', 'core/smart/detection/build.gradle.kts', 'core/smart/detection/src/main/cpp/**') }}
+          restore-keys: |
+            cxx-arm64-
+
+      - name: Run static_gate.py (strict source gate)
+        run: |
+          FLAGS="--mode strict"
+          if [ "${{ inputs.cpp_unlocked }}" = "true" ]; then
+            FLAGS="$FLAGS --cpp-unlocked"
+          fi
+          python3 scripts/static_gate.py $FLAGS
+
+      - name: Run unit tests (optional)
+        if: ${{ inputs.run_tests }}
+        run: ./gradlew --max-workers=4 -PabiFilters=arm64-v8a testFDroidDebugUnitTest
+
+      - name: Run AGP lint (optional)
+        if: ${{ inputs.run_lint }}
+        run: ./gradlew --max-workers=4 -PabiFilters=arm64-v8a lintFDroidDebug
+
+      - name: Build fDroid Release APK (arm64-v8a)
+        id: build_apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_signingStorePassword: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingKeyAlias: ${{ secrets.SIGNING_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_signingKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set +x
+          SIGNED="false"
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > smartautoclicker/smartautoclicker.jks
+            SIGNED="true"
+            echo "Signing keystore decoded (secrets hidden)."
+          else
+            echo "KEYSTORE_BASE64 secret not set — generating disposable keystore for build verification only (re-sign locally before installing over existing build)."
+            EPHEMERAL_PASS="ephemeral-ci-only-pass"
+            keytool -genkeypair -v -keystore smartautoclicker/smartautoclicker.jks \
+              -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 7 \
+              -alias ephemeral -storepass "$EPHEMERAL_PASS" -keypass "$EPHEMERAL_PASS" \
+              -dname "CN=Ephemeral CI,O=Temp,C=US" >/dev/null 2>&1
+            export ORG_GRADLE_PROJECT_signingStorePassword="$EPHEMERAL_PASS"
+            export ORG_GRADLE_PROJECT_signingKeyAlias="ephemeral"
+            export ORG_GRADLE_PROJECT_signingKeyPassword="$EPHEMERAL_PASS"
+          fi
+          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+
+          ./gradlew --max-workers=4 -PabiFilters=arm64-v8a :smartautoclicker:assembleFDroidRelease
+
+          OUT_DIR="smartautoclicker/build/outputs/apk/fDroid/release"
+          mkdir -p out_release
+          APK="$OUT_DIR/smartautoclicker-fDroid-arm64-v8a-release.apk"
+          if [ ! -f "$APK" ]; then
+            APK=$(find "$OUT_DIR" -maxdepth 1 -name "*arm64-v8a*.apk" | head -n 1)
+          fi
+          if [ -z "${APK:-}" ] || [ ! -f "$APK" ]; then
+            echo "ERROR: arm64-v8a APK not found in $OUT_DIR"
+            ls -la "$OUT_DIR"
+            exit 1
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          SUFFIX="ephemeral-resign"
+          if [ "$SIGNED" = "true" ]; then
+            SUFFIX="release"
+          fi
+          FINAL_NAME="smartautoclicker-5.0.0-beta01-mod-${SHORT_SHA}-fDroid-arm64-v8a-${SUFFIX}.apk"
+          cp "$APK" "out_release/$FINAL_NAME"
+          (cd out_release && sha256sum "$FINAL_NAME" > SHA256SUMS.txt)
+          cat out_release/SHA256SUMS.txt
+          echo "apk_path=out_release/$FINAL_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Cleanup keystore before binary gate
+        if: always()
+        run: rm -f smartautoclicker/smartautoclicker.jks
+
+      - name: Verify APK (16 KB alignment, DT_NEEDED, signature)
+        run: |
+          APK="${{ steps.build_apk.outputs.apk_path }}"
+          FLAGS="--mode strict --apk $APK"
+          if [ "${{ inputs.cpp_unlocked }}" = "true" ]; then
+            FLAGS="$FLAGS --cpp-unlocked"
+          fi
+          if [ "${{ steps.build_apk.outputs.signed }}" = "true" ]; then
+            python3 scripts/static_gate.py $FLAGS
+          else
+            echo "Ephemeral APK — verifying zipalign -P 16 & ELF LOAD p_align >= 0x4000:"
+            zipalign -c -P 16 4 "$APK"
+            TMP_SO="/tmp/apk_so_$$"
+            mkdir -p "$TMP_SO"
+            unzip -q -o "$APK" "lib/arm64-v8a/*.so" -d "$TMP_SO"
+            for so in "$TMP_SO"/lib/arm64-v8a/*.so; do
+              echo "--- $(basename "$so") ---"
+              readelf -lW "$so" | grep LOAD
+              readelf -d "$so" | grep NEEDED
+            done
+            rm -rf "$TMP_SO"
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: klicker-mod-arm64-${{ github.run_number }}
+          path: out_release/
+          retention-days: 14

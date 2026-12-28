@@ -1,0 +1,291 @@
+# HANDOFF.md — Phase 1 Interface Lock & Scout Findings
+
+**Repo:** `/content/klickr-5-mod/src` | **Branch:** `mod-5.0.0-beta01` (`ea4d2be`)
+**Scope:** Phase 1 (`S1.1`–`S1.4`) | **Locks:** `CPP_LOCK=LOCKED`, `SCHEMA_LOCK=LOCKED (DB v29)`, `APP_ID_LOCK=com.buzbuz.smartautoclicker`, `KOTLIN_REFLECT=KEEP`
+**Toolchain:** Run `source /etc/profile.d/android-sdk.sh` before SDK/Gradle commands. Only **Verifier** runs `./gradlew`.
+
+---
+
+## 1. Static Gate Baseline & Repo-Wide Scans
+
+- `python3 scripts/static_gate.py --mode strict` currently fails **only** on `r8-callable-ref` with exact 2 violations:
+  1. `feature/launcher/src/main/java/com/buzbuz/smartautoclicker/feature/launcher/domain/usecase/ServicePermissionsUseCase.kt:71` (`[PermissionAccessibilityService]`, `serviceConnection::isServiceStarted` at `:73`)
+  2. `feature/overlay-config-smart/src/main/java/com/buzbuz/smartautoclicker/feature/overlay/config/smart/ui/scenario/events/EventsPage.kt:131` (`[EventsMoveActions]`, `viewModel::startEventsMove`, `viewModel::toggleEventMoveSelection`, `viewModel::stopEventsMove` x2)
+- Repo-wide scan found 4 `data class`es with function params (`ForwardTouchesElement`, `PermissionAccessibilityService`, `EventsPageActions`, `EventsMoveActions`); only the 2 sites above pass `::` refs. All 3 callers of `RequestServicePermissionsUseCase` (`ScenarioViewModel`, `TutorialListViewModel`, `QSTileLauncherViewModel`) already pass `{ ... }` lambdas.
+
+---
+
+## 2. Disjoint File Ownership Map (Wave 1B Builders)
+
+Every source, resource, manifest, and test file below is assigned to **one** builder (zero collisions):
+
+| Builder | Owned Main / Resource Files | Owned Test Files |
+| :--- | :--- | :--- |
+| `builder-s1-1` | `feature/launcher/.../domain/usecase/ServicePermissionsUseCase.kt`<br>`core/common/permissions/.../domain/model/PermissionAccessibilityService.kt`<br>`feature/overlay-config-smart/.../ui/scenario/events/EventsPage.kt`<br>`smartautoclicker/proguard-rules.pro` | New `PermissionAccessibilityServiceTest.kt` (`:core:common:permissions`)<br>New `ServicePermissionsUseCaseTest.kt` (`:feature:launcher`) |
+| `builder-s1-2` | `core/common/overlays/.../composable/ScreenOverlay.kt`<br>`core/common/overlays/.../internal/window/menu/ScreenOverlayWindow.kt`<br>`feature/overlay-debugging/.../ui/dialog/live/DetectionResultsScreenOverlay.kt`<br>`feature/overlay-debugging/.../ui/dialog/live/eventtry/TryEventUiState.kt`<br>`feature/overlay-debugging/.../ui/dialog/live/eventtry/TryEventViewModel.kt`<br>`feature/overlay-debugging/.../ui/dialog/live/eventtry/TryEventMenu.kt`<br>`feature/overlay-debugging/.../domain/usecase/TryElementUseCase.kt`<br>`feature/overlay-debugging/src/main/res/values/strings.xml`<br>`core/smart/processing/.../domain/SmartProcessingRepository.kt`<br>`core/smart/processing/.../domain/SmartProcessingRepositoryImpl.kt`<br>`core/smart/processing/.../domain/trying/ScenarioTry.kt` | `OverlayWindowsIntegrationTests.kt` (`:core:common:overlays`)<br>`TryEventViewModelTest.kt` (`:feature:overlay-debugging`)<br>`TryElementUseCaseTest.kt` (`:feature:overlay-debugging`)<br>New `ScenarioTryTests.kt` (`:core:smart:processing`) |
+| `builder-s1-3` | `feature/overlay-config-smart/.../ui/common/position/CoordinateField.kt`<br>`feature/overlay-config-smart/src/main/res/values/strings.xml`<br>`core/smart/detection-models/src/fDroid/.../text/data/DirectDownloadModelRemoteDataSource.kt` | New `CoordinateFieldTest.kt` (`:feature:overlay-config-smart`)<br>New `DirectDownloadModelRemoteDataSourceTest.kt` under `core/smart/detection-models/src/testFDroid/...` |
+| `builder-s1-4` | `core/common/settings/.../engine/data/SettingsDataSource.kt`<br>`core/common/settings/.../engine/SettingsRepositoryImpl.kt`<br>`core/common/display/.../internal/recorder/DisplayRecorderImpl.kt`<br>`core/common/display/.../internal/recorder/MediaProjectionProxy.kt`<br>`core/common/permissions/.../domain/model/PermissionOverlay.kt`<br>`core/common/quality/...` (`AccessibilityTroubleshootingDialogHost.kt`, new helper if needed, `core/common/quality/src/main/res/values/strings.xml`)<br>`feature/launcher/.../ui/settings/permissions/PermissionsViewModel.kt`<br>`feature/launcher/.../ui/settings/permissions/PermissionsScreen.kt`<br>`feature/launcher/src/main/res/values/strings.xml`<br>`smartautoclicker/src/main/AndroidManifest.xml` (only if adding `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) | `SettingsDataSourceTests.kt`, `SettingsRepositoryImplTests.kt`<br>`DisplayRecorderTests.kt`<br>New `PermissionOverlayTest.kt` (`:core:common:permissions`)<br>`PermissionsViewModelTest.kt` (`:feature:launcher`)<br>`AccessibilityTroubleshootingViewModelTest.kt` / helper tests (`:core:common:quality`) |
+
+---
+
+## 3. Verified Contracts & Line-Exact Details per Slice
+
+### S1.1 — R8 Callable-Ref Crash Fix (`builder-s1-1`)
+- **`ServicePermissionsUseCase.kt`** (`feature/launcher/.../domain/usecase/ServicePermissionsUseCase.kt:71-74`):
+  - Replace `isServiceRunning = serviceConnection::isServiceStarted` with `isServiceRunning = { serviceConnection.isServiceStarted() }`.
+  - **Locked Contract:** Keep `enum class ServicePermission`, `data class ServicePermissionState(val permission: ServicePermission, val isGranted: Boolean)`, `fun getStates(): List<ServicePermissionState>`, `fun request(activity: ComponentActivity, permission: ServicePermission)` unchanged (`S1.4` `PermissionsViewModel` depends on them).
+- **`PermissionAccessibilityService.kt`** (`core/common/permissions/.../domain/model/PermissionAccessibilityService.kt:38-42`):
+  - Logged via string interpolation in `PermissionsControllerImpl.kt:110, 121, 141, 147`.
+  - Add explicit `override fun toString(): String = "PermissionAccessibilityService(componentName=${componentName.flattenToShortString()}, optional=$optional)"` so R8 never touches reflection on `isServiceRunning`. Keep `data class` constructor/equality intact (`RequestServicePermissionsUseCaseTest.kt:81` asserts structural equality).
+- **`EventsPage.kt`** (`feature/overlay-config-smart/.../ui/scenario/events/EventsPage.kt:131-143, 151-156`):
+  - Replace `viewModel::startEventsMove`, `viewModel::toggleEventMoveSelection`, and both `viewModel::stopEventsMove` inside `EventsMoveActions(...)` with explicit lambdas `{ viewModel.startEventsMove() }`, `{ viewModel.toggleEventMoveSelection(it) }`, `{ viewModel.stopEventsMove() }`.
+- **`smartautoclicker/proguard-rules.pro`**: Keep existing serialization/okhttp rules intact; do NOT remove `libs.kotlin.reflect` or modify `core/common/intents/**`.
+
+### S1.2 — Issue `#1140` (`Test Screen Event` Touch Freeze) (`builder-s1-2`)
+- **`ScreenOverlay.kt`** (`core/common/overlays/.../composable/ScreenOverlay.kt:57-99`):
+  - Signature: `fun ScreenOverlay(visible: Boolean = true, touchable: Boolean = true, content: @Composable () -> Unit)` (default `touchable = true` preserves all untouched callers: `ClickPositionSelectorMenu`, `DumbClickPositionSelector`, `GestureEditorScreenOverlay`, `PixelSelectorScreenOverlay`, `ImageSelectorScreenOverlay`, `AreaSelectorScreenOverlay`, `ItemBriefScreenOverlay`).
+  - Set `layer?.setTouchable(currentTouchable)` on creation in `DisposableEffect` and update in `SideEffect` via `layerHolder[0]?.setTouchable(touchable)`.
+- **`ScreenOverlayWindow.kt`** (`core/common/overlays/.../internal/window/menu/ScreenOverlayWindow.kt:142-205`):
+  - Add `var isTouchable: Boolean = true private set` + `@MainThread fun setTouchable(touchable: Boolean)` on `ScreenOverlayLayer` (triggering callback when changed).
+  - In `updateWindowVisibility()`:
+    - `val shown = layers.any(ScreenOverlayLayer::isVisible)`
+    - `val touchable = layers.any { it.isVisible && it.isTouchable }`
+    - `val flags = if (shown && touchable) SCREEN_OVERLAY_SHOWN_FLAGS else SCREEN_OVERLAY_HIDDEN_FLAGS` (`SCREEN_OVERLAY_HIDDEN_FLAGS` includes `WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE`).
+  - **CRITICAL GOTCHA (`TouchForwarder`):** Update `ScreenOverlayWindow.isUnder(x: Int, y: Int)` (`:142-143`) to also require `(layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0` so fullscreen `TouchForwarder` never intercepts touches onto a non-touchable `ScreenOverlayWindow`.
+- **`DetectionResultsScreenOverlay.kt`** (`feature/overlay-debugging/.../ui/dialog/live/DetectionResultsScreenOverlay.kt:42-49`):
+  - Pass `ScreenOverlay(visible = visible, touchable = false)` (makes both `TryEventMenu` and `TryImageConditionMenu` result borders touch-through).
+- **Dry-Run / Cooldown in `ImageEventTry` & `TryEvent*`:**
+  - `ScenarioTry.kt:49-66`: `internal class ImageEventTry(..., val event: Event, private val dryRun: Boolean = true)`. When `dryRun == true`, `actions = emptyList()`. When `dryRun == false`, `actions = event.actions.filter { it.canBeTried() }` and `cooldownMs = maxOf(event.cooldownMs, 500L)`.
+  - `SmartProcessingRepository.kt:108` & `SmartProcessingRepositoryImpl.kt:196`: `suspend fun tryEvent(context: Context, scenario: Scenario, event: Event, dryRun: Boolean = true)`.
+  - `TryElementUseCase.kt:58`: `suspend fun tryEvent(context: Context, scenario: Scenario, event: Event, dryRun: Boolean = true)`.
+  - `TryEventUiState.kt:25`: add `val isDryRun: Boolean = true`.
+  - `TryEventViewModel.kt:50-95`:
+    - Expose `fun toggleDryRun()` (stops active try and relaunches `tryElement.tryEvent(context, args.scenario, args.event, dryRun = newDryRun)` canceling previous job cleanly).
+    - **GOTCHA:** In `DebugLiveEventOccurrence.toUiState(context)`, `event.actions` is empty during `dryRun = true`; use `event.actions.ifEmpty { args.event.actions }.toActionItems()` so action icons still render in `TryEventResultPanel` and existing `TryEventViewModelTest` fixtures pass.
+    - Update MockK `coVerify` in `TryEventViewModelTest.kt:101` & `TryElementUseCaseTest.kt:97-105` for the 4-arg `tryEvent` signature.
+  - `TryEventMenu.kt:115-145`: add `onToggleDryRunClicked: () -> Unit` and a dry-run toggle `OverlayMenuButton` in `OverlayMenuButtonColumn` (strings in `feature/overlay-debugging/src/main/res/values/strings.xml`; reuse existing drawables e.g. `ds_ic_finger` / `ds_ic_cancel` or `ic_action_click` or vector in `feature/overlay-debugging`).
+
+### S1.3 — Issue `#1128` (`±` Sign Toggle) + `DirectDownload` Hardening (`builder-s1-3`)
+- **`CoordinateField.kt`** (`feature/overlay-config-smart/.../ui/common/position/CoordinateField.kt:49-133`):
+  - Callers: `GesturePositionField.kt:300,306` (`allowNegative = false`), `GestureOffsetDialog.kt:200,207` (`allowNegative = true`, `OffsetFieldsCardWidthTwoPanes = 200.dp`).
+  - When `allowNegative == true`, render a compact `±` sign-toggle button beside the field (must fit cleanly inside `200.dp` card width alongside `TextInputWithButtonField`!).
+  - **GOTCHA (`TextFieldState` sync):** `rememberSyncedTextFieldState` (`core/common/designsystem/.../TextInputField.kt:129`) only syncs from `value` when `!isFocused`. To toggle sign reliably even while focused, edit `state` directly (`state.edit { ... }`, which notifies `onValueChanged` via `snapshotFlow`) OR `focusManager.clearFocus()` before `onValueChanged(next)`.
+  - **Counter-reference guard:** Preserve `CoordinateInputTransformation.isCounterReference()` (`length > 2 && first() == '{' && last() == '}'`); disable or no-op `±` when the field holds a `{counter}` reference.
+  - Put new content description strings in `feature/overlay-config-smart/src/main/res/values/strings.xml`.
+- **`DirectDownloadModelRemoteDataSource.kt`** (`core/smart/detection-models/src/fDroid/.../text/data/DirectDownloadModelRemoteDataSource.kt:97-155`):
+  - `downloadFile` (`:97-127`): set `connectTimeout = 15_000`, `readTimeout = 30_000`, `instanceFollowRedirects = true`, and check `connection.responseCode == HttpURLConnection.HTTP_OK` before reading `inputStream`.
+  - `unzip` (`:129-155`): replace unclosed `ZipFile(zipFile).size()` with `ZipFile(zipFile).use { it.size() }`, guard `if (totalEntries <= 0) return false` before `processed * 100 / totalEntries`, and guard blank/`.`/`..` entry names.
+  - **Source set GOTCHA:** Place unit tests in `core/smart/detection-models/src/testFDroid/java/...` (same pattern as `src/testPlayStore/...`), NOT `src/test/java/`.
+
+### S1.4 — Android 16 `MediaProjection` & HyperOS Permissions Assistant (`builder-s1-4`)
+- **`SettingsDataSource.kt`** (`core/common/settings/.../SettingsDataSource.kt:97-105`) & **`SettingsRepositoryImpl.kt`** (`:57-59`):
+  - `defaultForceEntireScreen = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM` (`35`).
+  - Use `defaultForceEntireScreen` as fallback in `isEntireScreenCaptureForced()`, `toggleForceEntireScreenCapture()`, and `SettingsRepositoryImpl._isEntireScreenCaptureForcedFlow.stateIn(..., initialValue = defaultForceEntireScreen)`.
+  - Note: Existing `SettingsDataSourceTests` / `SettingsRepositoryImplTests` run on `@Config(sdk = [Build.VERSION_CODES.Q])` (`29 < 35`, default stays `false`); add API 35+ test coverage (`@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])`).
+- **`DisplayRecorderImpl.kt`** (`core/common/display/.../DisplayRecorderImpl.kt:99-112`):
+  - Change final fallback in `validateScreenCapture()` from `return true` to `return false`. Add tests in `DisplayRecorderTests.kt`.
+- **`MediaProjectionProxy.kt`** (`core/common/display/.../MediaProjectionProxy.kt:122-132`):
+  - Implement `onCapturedContentVisibilityChanged(isVisible: Boolean)` and `onCapturedContentResize(width: Int, height: Int)` on `MediaProjection.Callback` safely (note: `compileSdk = 37.2`, methods added in API 34 `UPSIDE_DOWN_CAKE`; guard any API 34+ calls inside with `Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE` and validate `width > 0 && height > 0`, logging state without crashing).
+- **`PermissionOverlay.kt`** (`core/common/permissions/.../PermissionOverlay.kt:35-49`):
+  - Already targets `Settings.ACTION_MANAGE_OVERLAY_PERMISSION` with `"package:${context.packageName}".toUri()`. Wrap with `safeStartActivity` (from `core/common/base/.../extensions/Context.kt:38`) and fall back to `Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)` if the package-scoped intent returns `false`.
+- **HyperOS Permissions Assistant & Troubleshooting (`core/common/quality` + `PermissionsScreen` / `PermissionsViewModel`):**
+  - Existing helpers in repo:
+    - `Context.safeStartActivity(intent: Intent): Boolean` in `core/common/base/.../extensions/Context.kt:38` (catches `ActivityNotFoundException`, `SecurityException`, `Exception`).
+    - `XIAOMI_MANUFACTURERS = setOf("xiaomi", "redmi", "poco")` pattern in `core/common/quality/.../ProcessExitReporter.kt:250-253`.
+  - Distinguish `"enabled in Settings but stopped/killed by HyperOS"` in `PermissionsViewModel` (do **NOT** touch `ServicePermissionsUseCase.kt`): check `Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)` (matching `flattenToString()` and `flattenToShortString()` of `appComponentsProvider.klickrServiceComponentName`) and/or `AccessibilityManager.getEnabledAccessibilityServiceList`, while `ServicePermissionState(ACCESSIBILITY_SERVICE).isGranted == false`.
+  - Direct safe links via `context.safeStartActivity(...)` in `PermissionsScreen` + `AccessibilityTroubleshootingDialogHost`:
+    1. **App Details** (`Allow restricted settings`): `Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)`
+    2. **Ignore Battery Optimizations**: check `PowerManager.isIgnoringBatteryOptimizations(context.packageName)`. Note: `Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` with `package:$packageName` requires `<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />` in `smartautoclicker/src/main/AndroidManifest.xml`, falling back to `Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` -> App Details; or open `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` directly with App Details fallback.
+    3. **HyperOS Autostart**: try `ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")` -> `Intent("miui.intent.action.OP_AUTO_START")` -> `ComponentName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")` (`putExtra("extra_pkgname", context.packageName)`) -> fallback App Details.
+
+---
+
+## 4. Build, Flavors, Signing & Verification Gotchas
+
+- **Flavors & Test Task Names:** All Phase 1 modules apply `buzbuz.flavour` (`fDroid`, `playStore`), so Gradle tasks are flavored:
+  - Unit tests: `testFDroidDebugUnitTest` (e.g. `:core:common:permissions:testFDroidDebugUnitTest`, `:feature:launcher:testFDroidDebugUnitTest`, `:core:common:overlays:testFDroidDebugUnitTest`, `:feature:overlay-debugging:testFDroidDebugUnitTest`, `:core:smart:processing:testFDroidDebugUnitTest`, `:feature:overlay-config-smart:testFDroidDebugUnitTest`, `:core:smart:detection-models:testFDroidDebugUnitTest`, `:core:common:settings:testFDroidDebugUnitTest`, `:core:common:display:testFDroidDebugUnitTest`, `:core:common:quality:testFDroidDebugUnitTest`).
+  - Release build: `:smartautoclicker:assembleFDroidRelease -PabiFilters=arm64-v8a`.
+- **Signing Config (`smartautoclicker/build.gradle.kts:96-103`, `BuildParametersPlugin.kt:47-61`, `AndroidSigningConvention.kt:28-44`):**
+  - Keystore path is hardcoded to `smartautoclicker/smartautoclicker.jks`.
+  - Passwords/alias (`signingStorePassword`, `signingKeyAlias`, `signingKeyPassword`) are read ONLY from Gradle `-P` properties or `local.properties` (NOT arbitrary env vars unless exported as `ORG_GRADLE_PROJECT_*` or `-P`).
+  - **`.gitignore` warning:** `#*.jks` and `#*.keystore` are commented out in `.gitignore`! Keep any `.jks` untracked (`static_gate.py` `secret-hygiene` fails if `.jks`/`.keystore`/`local.properties` is tracked by git).
+- **Pre-existing non-`@DataClass` refs:** `static_gate.py` flags `::` ONLY when passed into `data class` constructors (`PermissionAccessibilityService`, `EventsMoveActions`, `EventsPageActions`, `ForwardTouchesElement`). Compose/Flow method refs on non-data-class functions are safe and out of scope unless inside a `data class`.
+
+---
+
+## 5. Phase 1 Verified & Delivered (`2026-12-28`)
+
+- **Atomic Commits (`mod-5.0.0-beta01`):**
+  - `351c14a` `slice(S1.1): fix R8 reflection crash on PermissionAccessibilityService and EventsMoveActions` (5 files)
+  - `681cdd9` `slice(S1.2): fix issue #1140 Test Screen Event touch freeze with touch-through overlay and dry-run default` (15 files)
+  - `399a697` `slice(S1.3): fix issue #1128 coordinate sign toggle and harden fDroid OCR model download` (5 files)
+  - `2a95987` `slice(S1.4): harden Android 16 MediaProjection capture and add HyperOS permissions assistant` (18 files)
+- **Verification Gates (all exit code `0`):**
+  - `python3 scripts/static_gate.py --mode strict`: `RESULT: PASS` (`0` R8 `::` violations)
+  - `testFDroidDebugUnitTest` (10 modified modules): `2472` tests, `0` failures, `0` errors, `0` skipped
+  - `lintFDroidDebug` (10 modified modules + `:smartautoclicker`): `0` errors across all 11 modules (`No issues found.` on all 10 modified modules; 1 pre-existing `ChromeOsAbiSupport` warning in `smartautoclicker`)
+  - `:smartautoclicker:assembleFDroidRelease -PabiFilters=arm64-v8a`: `BUILD SUCCESSFUL`
+  - `python3 scripts/static_gate.py --mode strict --apk smartautoclicker/build/outputs/apk/fDroid/release/smartautoclicker-fDroid-arm64-v8a-release.apk`: `RESULT: PASS` (`zipalign -c -P 16 4` OK, all 6 `.so` libs aligned `>= 0x4000`, `DT_NEEDED` satisfied across 6 `.so` libs, `apksigner verify` V2/V3 verified)
+- **Keystore & Delivery:**
+  - Local PKCS12 RSA-4096 keystore generated at `/content/klickr-5-mod/keystore/klickr-mod.jks` (config in `keystore.env`, backed up to `/content/drive/MyDrive/Klickr_5_Mod_Backup/keystore/`, zero `.jks` files in git).
+  - Signed APK delivered to `/content/klickr-5-mod/out/smartautoclicker-5.0.0-beta01-mod-phase1-fDroid-arm64-v8a-release.apk` and `/content/drive/MyDrive/Klickr_5_Mod_Builds/smartautoclicker-5.0.0-beta01-mod-phase1-fDroid-arm64-v8a-release.apk` (`21592802` bytes / `20.59 MiB`, SHA-256 `aef41379048221863b79492ba614b40f371d896596efa2c3c303bc77fe55e984`).
+- **Colab Environment Note for Phases 2–4:**
+  - Before `./gradlew`, run `export JAVA_TOOL_OPTIONS="-Xlog:os+container=error"` so `jlink --version` stdout prints only `21.0.13.1` without `[warning][os,container]` lines (prevents AGP `JdkImageTransform` parse failure).
+  - Prefer `ORG_GRADLE_PROJECT_signingStorePassword` / `ORG_GRADLE_PROJECT_signingKeyAlias` / `ORG_GRADLE_PROJECT_signingKeyPassword` env vars (without `set -x`) when invoking `./gradlew` for release signing so secrets do not appear on process args.
+
+---
+
+## 6. Phase 2 Interface Lock & Scout Findings (Wave 2A)
+
+**Scope:** Phase 2 (`S2.1`–`S2.3`) | **Locks:** `CPP_LOCK=LOCKED`, `SCHEMA_LOCK=LOCKED (DB v29)`, `APP_ID_LOCK=com.buzbuz.smartautoclicker`, `KOTLIN_REFLECT=KEEP`, `FLAVOR_LOCK=fDroid + -PabiFilters=arm64-v8a`
+**Single-Gradle-Owner:** Builders MUST NOT run `./gradlew`. Only Wave 2C Verifier runs Gradle & `scripts/static_gate.py`.
+
+### 6.1 Wave 2A Modified & Created Files (Uncommitted for Wave 2B/2C)
+
+**Modified:**
+- `settings.gradle.kts` — added scoped JitPack (`com\.github\.MuntashirAkon.*`) and `include(":core:common:adb-auth")`
+- `gradle/libs.versions.toml` — added `rikka-shizuku-api` (`13.1.5`), `rikka-shizuku-provider` (`13.1.5`), `muntashirakon-libadb-android` (`5c2acd4a0b`), `bouncycastle-bcpkix` (`1.87`), `conscrypt-android` (`2.10.0`)
+- `feature/launcher/build.gradle.kts` — wired `implementation(project(":core:common:adb-auth"))`
+- `smartautoclicker/build.gradle.kts` — wired `implementation(project(":core:common:adb-auth"))` + BouncyCastle `META-INF` `packaging.resources.excludes`
+- `smartautoclicker/src/main/AndroidManifest.xml` — added `WRITE_SECURE_SETTINGS` (`tools:ignore="ProtectedPermissions"`), `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (no duplicate `INTERNET`, `POST_NOTIFICATIONS`, or `ShizukuProvider`)
+- `smartautoclicker/proguard-rules.pro` — added R8 keep rules for `rikka.shizuku.**`, `moe.shizuku.**`, `ShizukuShellUserService`, `IShizukuShellService` (`$*`, `android.os.IInterface`), `io.github.muntashirakon.adb.**`, `org.conscrypt.**`, `com.android.org.conscrypt.**`, `org.bouncycastle.**` / `java.security.Provider`, and `AdbPairingNotificationReceiver`
+- `HANDOFF.md` *(local-only via `.git/info/exclude`)* — appended this Phase 2 lock section
+
+**Created:**
+- `core/common/adb-auth/.gitignore` (`/build`)
+- `core/common/adb-auth/build.gradle.kts` (`namespace = "com.buzbuz.smartautoclicker.core.common.adb.auth"`, `buildFeatures.aidl = true`, `buzbuz.androidLibrary`, `buzbuz.androidUnitTest`, `buzbuz.flavour`, `buzbuz.hilt`)
+- `core/common/adb-auth/src/main/AndroidManifest.xml` (empty `<manifest />` placeholder; receiver added by `builder-s2-3`)
+- `core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/domain/PrivilegeGrantResult.kt`
+- `core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/domain/ShizukuPrivilegeGranter.kt`
+- `core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/domain/WirelessPairingState.kt`
+- `core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/domain/WirelessAdbPrivilegeGranter.kt`
+
+### 6.2 Locked FQCNs & Domain Contracts for Wave 2B
+
+**Shared Domain Contracts (`com.buzbuz.smartautoclicker.core.common.adb.auth.domain`):**
+- `PrivilegeGrantResult` (sealed interface):
+  - `Success(val stdout: String = "", val stderr: String = "", val exitCode: Int = 0)`
+  - `ShizukuNotInstalled`, `ShizukuNotRunning`, `ShizukuPermissionDenied`, `NotificationPermissionDenied`
+  - `HyperOsSecurityBlocked(val guidance: String, val stdout: String = "", val stderr: String = "", val exitCode: Int? = null)`
+  - `Failed(val message: String, val stdout: String = "", val stderr: String = "", val exitCode: Int? = null)`
+- `ShizukuStatus` (enum): `NOT_INSTALLED`, `NOT_RUNNING`, `PERMISSION_REQUIRED`, `READY`
+- `ShizukuPrivilegeGranter`:
+  - `val status: StateFlow<ShizukuStatus>`
+  - `fun refreshStatus(): ShizukuStatus`
+  - `fun isAvailable(): Boolean`
+  - `fun hasPermission(): Boolean`
+  - `suspend fun grantPrivileges(): PrivilegeGrantResult`
+  - `fun openShizuku(): Boolean`
+- `WirelessPairingState` (sealed interface):
+  - `Idle`, `NeedsNotificationPermission`, `Discovering`
+  - `AwaitingPairCode(val host: String, val port: Int)`
+  - `Pairing(val host: String, val port: Int)`
+  - `Connecting(val host: String? = null, val port: Int? = null)`
+  - `Granting`
+  - `Succeeded(val result: PrivilegeGrantResult.Success)`
+  - `Failed(val result: PrivilegeGrantResult, val message: String, val hyperOsGuidance: String? = null)`
+- `WirelessAdbPrivilegeGranter`:
+  - `val state: StateFlow<WirelessPairingState>`
+  - `fun startPairingFlow()`
+  - `fun stopPairingFlow()`
+  - `suspend fun pairAndGrant(pairCode: String, pairingPortOverride: Int? = null): PrivilegeGrantResult`
+  - `suspend fun grantWithPairedConnection(): PrivilegeGrantResult`
+  - `fun openWirelessDebuggingSettings(): Boolean`
+  - `fun openNotificationSettings(): Boolean`
+  - `fun resetState()`
+
+**Locked Implementation & Hilt Module FQCNs (Wave 2B):**
+- `S2.2`:
+  - `core/common/adb-auth/src/main/aidl/com/buzbuz/smartautoclicker/core/common/adb/auth/shizuku/IShizukuShellService.aidl` -> `com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.IShizukuShellService` (`Bundle runCommand(String command);` and `void destroy();`)
+  - `com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.ShizukuShellUserService` (extends `IShizukuShellService.Stub`)
+  - `com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.ShizukuPrivilegeGranterImpl`
+  - `com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.ShizukuAuthModule` (`@Module @InstallIn(SingletonComponent::class)`)
+- `S2.3`:
+  - `com.buzbuz.smartautoclicker.core.common.adb.auth.wireless.AdbPairingNotificationReceiver` (`android:exported="false"`)
+  - `com.buzbuz.smartautoclicker.core.common.adb.auth.wireless.WirelessAdbPrivilegeGranterImpl`
+  - `com.buzbuz.smartautoclicker.core.common.adb.auth.wireless.WirelessAuthModule` (`@Module @InstallIn(SingletonComponent::class)`)
+
+### 6.3 Disjoint File Ownership Map (Wave 2B Parallel Builders)
+
+| Builder | Owned Main / Manifest / Resource Files | Owned Test Files |
+| :--- | :--- | :--- |
+| `builder-s2-1` | `core/common/permissions/src/main/java/.../domain/AutoAccessibilityEnabler.kt` (new)<br>`core/common/settings/src/main/java/.../domain/SettingsRepository.kt`<br>`core/common/settings/src/main/java/.../engine/data/SettingsDataSource.kt`<br>`core/common/settings/src/main/java/.../engine/SettingsRepositoryImpl.kt`<br>`feature/launcher/src/main/java/.../ui/settings/SettingsUiState.kt`<br>`feature/launcher/src/main/java/.../ui/settings/SettingsViewModel.kt`<br>`feature/launcher/src/main/java/.../ui/settings/SettingsScreen.kt`<br>`feature/launcher/src/main/res/values/strings.xml`<br>`smartautoclicker/src/main/java/.../scenarios/ScenarioActivity.kt`<br>`smartautoclicker/src/main/java/.../scenarios/viewmodel/ScenarioViewModel.kt`<br>`feature/quick-settings-tile/src/main/java/.../ui/QSTileLauncherViewModel.kt` | `core/common/permissions/src/test/java/.../domain/AutoAccessibilityEnablerTest.kt` (new)<br>`core/common/settings/src/test/java/.../SettingsDataSourceTests.kt`<br>`core/common/settings/src/test/java/.../SettingsRepositoryImplTests.kt`<br>`feature/launcher/src/test/java/.../ui/settings/SettingsViewModelTest.kt`<br>`feature/quick-settings-tile/src/test/java/.../ui/QSTileLauncherViewModelTest.kt` |
+| `builder-s2-2` | `core/common/adb-auth/src/main/aidl/com/buzbuz/smartautoclicker/core/common/adb/auth/shizuku/IShizukuShellService.aidl` (new)<br>`core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/shizuku/ShizukuShellUserService.kt` (new)<br>`core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/shizuku/ShizukuPrivilegeGranterImpl.kt` (new)<br>`core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/shizuku/ShizukuAuthModule.kt` (new) | `core/common/adb-auth/src/test/java/com/buzbuz/smartautoclicker/core/common/adb/auth/shizuku/**` (new) |
+| `builder-s2-3` | `core/common/adb-auth/src/main/AndroidManifest.xml`<br>`core/common/adb-auth/src/main/java/com/buzbuz/smartautoclicker/core/common/adb/auth/wireless/**` (`AdbPairingNotificationReceiver.kt`, `WirelessAdbPrivilegeGranterImpl.kt`, `WirelessAuthModule.kt`, key/NSD helpers)<br>`core/common/adb-auth/src/main/res/values/strings.xml` (only if notification strings needed; mark all English-only strings `translatable="false"`) | `core/common/adb-auth/src/test/java/com/buzbuz/smartautoclicker/core/common/adb/auth/wireless/**` (new) |
+
+### 6.4 Exact Line Context & Critical Gotchas for Wave 2B
+
+- **For `builder-s2-1` (Auto-Accessibility, `aShell You`, Settings UI):**
+  1. **`AppComponentsProvider` & `Context.safeStartActivity`:**
+     - `core/common/base/.../data/AppComponentsManager.kt:23-29`: `appComponentsProvider.klickrServiceComponentName`.
+     - `core/common/base/.../extensions/Context.kt:38-50`: `context.safeStartActivity(intent)`.
+     - **GOTCHA (`SystemIntents.kt:36-41`):** `getNotificationSettingsIntent()` hardcodes `"com.buzbuz.smartautoclicker"` (breaks `.debug` flavor); always pass `context.packageName` for package-scoped intents/commands.
+  2. **Append-Only Engine (`AutoAccessibilityEnabler` in `:core:common:permissions`):**
+     - Reuse the matching logic pattern in `DeviceReliabilityAssistant.kt:52-61` (read `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES`, split by `:`, trim, check BOTH `componentName.flattenToString()` AND `componentName.flattenToShortString()`).
+     - Append `componentName.flattenToString()` ONLY if absent (never wipe other services), write `ENABLED_ACCESSIBILITY_SERVICES`, then set `Settings.Secure.ACCESSIBILITY_ENABLED = 1`.
+     - Catch `SecurityException` explicitly (HyperOS blocks `WRITE_SECURE_SETTINGS` or throws when `USB debugging (Security settings)` is OFF) and surface structured status/guidance.
+     - Note `core/common/permissions/build.gradle.kts` already depends on `:core:common:base`; `@Singleton class AutoAccessibilityEnabler @Inject constructor(...)` works in `SettingsViewModel`, `ScenarioViewModel`, and `QSTileLauncherViewModel` without extra module deps.
+  3. **Settings DataStore (`:core:common:settings`):**
+     - `SettingsDataSource.kt:44-135`, `SettingsRepository.kt:22-65`, `SettingsRepositoryImpl.kt:40-152`.
+     - **TEST GOTCHA:** `SettingsDataSourceTests.kt:116-127` and `SettingsRepositoryImplTests.kt:48-61` explicitly mock every `Flow` getter on `SettingsDataSource` (because `SettingsRepositoryImpl` eagerly creates `StateFlow`s with `SharingStarted.Eagerly`). Update both test files when adding the Auto-Accessibility DataStore preference!
+  4. **Settings UI (`feature/launcher`):**
+     - `SettingsUiState.kt:27-84`, `SettingsViewModel.kt:52-189`, `SettingsScreen.kt:67-263`, `feature/launcher/src/main/res/values/strings.xml:1-137`.
+     - DesignSystem components ready to reuse: `SwitchField`, `SelectorField`, `DataDisplayField`, `SectionHeader`, `ContentCard`, `LoadableButton`, `OutlinedLoadableButton`, `IconTextButton`.
+     - Copyable `aShell You` / ADB commands (using `context.packageName`):
+       - `pm grant <pkg> android.permission.WRITE_SECURE_SETTINGS`
+       - `appops set <pkg> ACCESS_RESTRICTED_SETTINGS allow`
+       - `appops set <pkg> RUN_ANY_IN_BACKGROUND allow`
+     - Show live `WRITE_SECURE_SETTINGS` grant status (`checkSelfPermission`), manual "Reconnect Now" button, Shizuku status/one-tap action (`shizukuGranter.status` + `grantPrivileges()`), Wireless Debugging pairing/grant controls (`wirelessGranter.state` + `startPairingFlow()` / `stopPairingFlow()` / `pairAndGrant()` / `grantWithPairedConnection()` / `openWirelessDebuggingSettings()`), and HyperOS `SecurityException` guidance (`USB debugging (Security settings)` + reboot). When `WirelessPairingState.NeedsNotificationPermission` occurs, guide/launch notification permission or `wirelessGranter.openNotificationSettings()`.
+     - **I18N GOTCHA:** Every new string in `values/strings.xml` MUST include `translatable="false"`.
+     - **TEST GOTCHA:** `SettingsViewModelTest.kt:114-126` asserts the exact list of `SettingsSwitch.entries` if you add an enum value to `SettingsSwitch`, and `SettingsScreen.kt:238` (`SettingsPreview`) constructs `SettingsUiState(...)` directly.
+     - **R8 GOTCHA:** NEVER pass `::` callable references into any `data class`.
+  5. **`ScenarioActivity` / `ScenarioViewModel` & `QSTileLauncherViewModel`:**
+     - `ScenarioActivity.kt:101-104` (`onResume()`) & `ScenarioViewModel.kt:44-98`: when Auto-Accessibility is enabled and `!serviceConnection.isServiceStarted()`, trigger `autoAccessibilityEnabler` on resume.
+     - `QSTileLauncherViewModel.kt:71-78` (`startPermissionFlow`): trigger `autoAccessibilityEnabler` before `requestServicePermissions` when enabled and `!qsTileRepository.isAccessibilityServiceStarted()`.
+     - **QS-TILE TEST GOTCHA:** `feature/quick-settings-tile/build.gradle.kts:31` sets `testOptions.unitTests.isIncludeAndroidResources = false` — NEVER rely on Robolectric Android resources in QS-tile unit tests, and keep `QSTileLauncherViewModelTest.kt:71-147` synchronous permission flow behavior intact when auto-accessibility is disabled or mocked relaxed.
+
+- **For `builder-s2-2` (`Shizuku 13.1.5` + AIDL):**
+  1. Do NOT redeclare `ShizukuProvider` in any `AndroidManifest.xml` (already merged from `dev.rikka.shizuku:provider:13.1.5`).
+  2. Do NOT declare `ShizukuShellUserService` as an Android `<service>` in `AndroidManifest.xml`; Shizuku instantiates it reflectively via `UserServiceArgs(ComponentName(context.packageName, ShizukuShellUserService::class.java.name)).daemon(false).processNameSuffix("shizuku_grant").tag("klickr_shizuku_grant").version(1)`.
+  3. Provide a no-arg constructor on `ShizukuShellUserService` (`constructor() : super()`). Execute commands via `ProcessBuilder` / `Runtime.getRuntime().exec`, drain streams safely without deadlocking, return `Bundle` (`exitCode`, `stdout`, `stderr`), and `exitProcess(0)` in `destroy()`.
+  4. NEVER use `Shizuku.newProcess`. Run the 3 commands using `context.packageName`: `pm grant <pkg> android.permission.WRITE_SECURE_SETTINGS`, `appops set <pkg> ACCESS_RESTRICTED_SETTINGS allow`, `appops set <pkg> RUN_ANY_IN_BACKGROUND allow`.
+  5. Handle Shizuku not installed (`PackageManager`), binder dead (`!Shizuku.pingBinder()`), permission denied (`Shizuku.requestPermission`), and `SecurityException` / `GRANT_RUNTIME_PERMISSIONS` / `Permission denial` outputs cleanly -> `PrivilegeGrantResult`. Wrap `Shizuku.*` calls safely in `try/catch` so Robolectric tests do not crash when binder is absent, and ALWAYS `unbindUserService` in `finally`.
+
+- **For `builder-s2-3` (`Wireless Debugging` + `libadb-android:5c2acd4a0b` + `conscrypt-android:2.10.0`):**
+  1. **Primary pin active:** `com.github.MuntashirAkon:libadb-android:5c2acd4a0b` + `org.bouncycastle:bcpkix-jdk15to18:1.87` + `org.conscrypt:conscrypt-android:2.10.0`.
+  2. **Fallback policy (Verifier Wave 2C ONLY):** ONLY if JitPack fails to build `5c2acd4a0b` in Wave 2C, fall back to `libadb-android:3.1.1` + `bcpkix-jdk15to18:1.81` and verify `0x4000` (`16 KB`) ELF alignment on `spake2-android`'s `.so` in addition to `libconscrypt_jni.so`.
+  3. Install `Conscrypt.newProvider()` safely (`try/catch Throwable` so Robolectric JVM unit tests do not fail on native JNI load).
+  4. Notification & `RemoteInput` safety (Android 13–16):
+     - Create dedicated `NotificationChannel` (`NotificationManagerCompat`) and use notification ID `2001` (distinct from `NotificationIds` in `:core:common:base`).
+     - Check `POST_NOTIFICATIONS` runtime permission + `areNotificationsEnabled()` AND catch `SecurityException` on `notify(...)` -> `WirelessPairingState.NeedsNotificationPermission` / `PrivilegeGrantResult.NotificationPermissionDenied`.
+     - In `openNotificationSettings()`, build `Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)` (NOT `SystemIntents.getNotificationSettingsIntent()`, which hardcodes release package name) with `ACTION_APPLICATION_DETAILS_SETTINGS` fallback.
+     - Build `RemoteInput` `PendingIntent` with `PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE` and an **explicit** `Intent(context, AdbPairingNotificationReceiver::class.java)`.
+     - Declare `<application><receiver android:name=".wireless.AdbPairingNotificationReceiver" android:exported="false" /></application>` in `core/common/adb-auth/src/main/AndroidManifest.xml`.
+     - Inside `AdbPairingNotificationReceiver.onReceive(...)`, ALWAYS call `goAsync()`, run work on `Dispatchers.IO` (NEVER network on main thread), and call `pendingResult.finish()` in `finally`.
+  5. Discover `_adb-tls-pairing._tcp` / `_adb-tls-connect._tcp` via `NsdManager`, persist RSA keypair + X.509 cert via BouncyCastle (`bcpkix-jdk15to18`) for `AbsAdbConnectionManager`, run the 3 grant commands using `context.packageName`, and surface HyperOS `SecurityException` guidance (`USB debugging (Security settings)` + reboot) in `PrivilegeGrantResult.HyperOsSecurityBlocked` & `WirelessPairingState.Failed`.
+  6. Add `translatable="false"` on any English-only string placed in `core/common/adb-auth/src/main/res/values/strings.xml`.
+
+- **Static Gate Reminder (Wave 2C Verifier):**
+  - `python3 scripts/static_gate.py --mode strict` checks `agents-budget`, `cpp-lock`, `schema-lock`, `app-id-lock`, `conscrypt-version` (`>= 2.8.0`), `secret-hygiene`, and `r8-callable-ref` (`0` `::` in `data class` constructors).
+  - Phase 2 release gate must also pass `--apk <signed-apk>` verifying `zipalign -P 16`, `0x4000` alignment on ALL `.so` (including `libconscrypt_jni.so`), `DT_NEEDED`, and `apksigner verify`.
+
+---
+
+## 7. Phase 2 Verified & Delivered (`2026-12-28`)
+
+- **Atomic Commits (`mod-5.0.0-beta01`):**
+  - `3746e9d` `slice(S2.1): add append-only auto-accessibility enabler, aShell You UX, and reconnect hooks` (`18` files)
+  - `e055ef0` `slice(S2.2): add Shizuku 13.1.5 UserService AIDL privilege granter and shared adb-auth module` (`17` files)
+  - `36d43f7` `slice(S2.3): add built-in wireless ADB pairing with libadb, Conscrypt 2.10.0, and RemoteInput` (`16` files, including `AndroidUnitTestConventionPlugin.kt` excluding `org.conscrypt:conscrypt-android` from `*UnitTestRuntimeClasspath` only so Robolectric's desktop `conscrypt-openjdk-uber` runs cleanly on JVM)
+- **Dependency Pin Status:**
+  - Primary pin `com.github.MuntashirAkon:libadb-android:5c2acd4a0b` + `org.bouncycastle:bcpkix-jdk15to18:1.87` + `org.conscrypt:conscrypt-android:2.10.0` resolved and compiled cleanly (fallback `3.1.1` NOT triggered; zero `libspake2.so` or Shizuku `.so` files).
+- **Verification Gates (all exit code `0`):**
+  - `python3 scripts/static_gate.py --mode strict`: `RESULT: PASS` (`0` R8 `::` violations)
+  - `testFDroidDebugUnitTest` (6 modules): `433` tests, `0` failures, `0` errors, `0` skipped (`core:common:adb-auth` `42`, `core:common:permissions` `74`, `core:common:settings` `22`, `feature:launcher` `199`, `feature:quick-settings-tile` `51`, `smartautoclicker` `45`)
+  - `lintFDroidDebug` (6 modules): `0` errors across all 6 modules (`adb-auth` `0` err / `5` warn, `permissions` `0`/`0`, `settings` `0`/`0`, `launcher` `0`/`3` warn, `quick-settings-tile` `0`/`0`, `smartautoclicker` `0`/`4` warn)
+  - `:smartautoclicker:assembleFDroidRelease -PabiFilters=arm64-v8a`: `BUILD SUCCESSFUL`
+  - `python3 scripts/static_gate.py --mode strict --apk smartautoclicker/build/outputs/apk/fDroid/release/smartautoclicker-fDroid-arm64-v8a-release.apk`: `RESULT: PASS` (`zipalign -c -P 16 4` OK, `7/7` `.so` libs aligned `0x4000`, `DT_NEEDED` satisfied across `7` `.so` libs, `apksigner verify` V2 verified)
+- **Note for Phases 3–4 R8 Build Speed:**
+  - Broad `-keep class org.bouncycastle.** { *; }` + `-Xmx2048M` in `gradle.properties` caused `minifyFDroidReleaseWithR8` to take ~40–50 minutes; if Phase 3 R8 builds are slow, tighten BouncyCastle R8 keeps or increase daemon heap cleanly if Colab RAM allows.
+- **Delivery:**
+  - Signed APK delivered to `/content/klickr-5-mod/out/smartautoclicker-5.0.0-beta01-mod-phase2-fDroid-arm64-v8a-release.apk` and `/content/drive/MyDrive/Klickr_5_Mod_Builds/smartautoclicker-5.0.0-beta01-mod-phase2-fDroid-arm64-v8a-release.apk` (`27586655` bytes / `26.31 MB`, SHA-256 `281dea66002112fda93fb6c4186c3673bf8565aa738287dd545af04c8094f3b4`).

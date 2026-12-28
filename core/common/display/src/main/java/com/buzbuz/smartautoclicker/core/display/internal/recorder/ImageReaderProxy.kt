@@ -25,6 +25,7 @@ import android.media.ImageReader
 import android.util.Log
 import android.view.Surface
 import com.buzbuz.smartautoclicker.core.bitmaps.BitmapRepository
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 
@@ -36,12 +37,23 @@ internal class ImageReaderProxy @Inject constructor(
     private var imageReader: ImageReader? = null
     /** The last frame received from the active [imageReader]. */
     private var lastFrame: Bitmap? = null
+    /** Monotonic counter incremented only when a fresh [Image] is acquired and copied to a [Bitmap]. */
+    private val _frameGenerationId = AtomicLong(0L)
 
     /**
      * A pixels row in an image.
      * Kept to avoid instantiating a new array at each image. It is reset at each [resize] call.
      */
     private var copyImageRow: IntArray? = null
+
+    /**
+     * Monotonic generation identifier of the most recently acquired fresh frame.
+     *
+     * Never incremented when returning cached [lastFrame], and never reset on [resize] or [close]
+     * so a pre-resize/pre-restart generation cannot collide with a subsequent frame.
+     */
+    val frameGenerationId: Long
+        get() = _frameGenerationId.get()
 
     val surface: Surface
         get() = imageReader!!.surface
@@ -68,7 +80,12 @@ internal class ImageReaderProxy @Inject constructor(
 
         try {
             return reader.acquireLatestImage()
-                ?.use { image -> image.toBitmap().also { lastFrame = it } }
+                ?.use { image ->
+                    image.toBitmap().also {
+                        lastFrame = it
+                        _frameGenerationId.incrementAndGet()
+                    }
+                }
                 ?: lastFrame
         } catch (uoEx: UnsupportedOperationException) {
             Log.e(TAG, "Unsupported screen format", uoEx)

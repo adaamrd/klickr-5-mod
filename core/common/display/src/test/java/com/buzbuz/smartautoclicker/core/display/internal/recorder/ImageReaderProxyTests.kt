@@ -215,6 +215,97 @@ class ImageReaderProxyTests {
         imageReaderProxy.resize(SIZE)
 
         assertNull(imageReaderProxy.getLastFrame())
+        assertEquals(0L, imageReaderProxy.frameGenerationId)
+    }
+
+    // ---- frameGenerationId ----
+
+    @Test
+    fun frameGenerationId_startsAtZero() {
+        assertEquals(0L, imageReaderProxy.frameGenerationId)
+    }
+
+    @Test
+    fun frameGenerationId_incrementsOnlyOnFreshFrames() {
+        setupImageMock(mockImage, WIDTH, HEIGHT)
+        val mockImage2 = mock(Image::class.java)
+        setupImageMock(mockImage2, WIDTH, HEIGHT)
+        mockWhen(mockBitmapRepository.getDisplayRecorderBitmap(WIDTH, HEIGHT)).thenReturn(mockBitmap)
+        mockWhen(mockBitmap.width).thenReturn(WIDTH)
+        mockWhen(mockBitmap.height).thenReturn(HEIGHT)
+        mockWhen(mockImageReader.acquireLatestImage())
+            .thenReturn(mockImage)
+            .thenReturn(null)
+            .thenReturn(mockImage2)
+        imageReaderProxy.resize(SIZE)
+
+        imageReaderProxy.getLastFrame()
+        assertEquals(1L, imageReaderProxy.frameGenerationId)
+
+        // Cached frame must NOT bump frameGenerationId
+        assertEquals(mockBitmap, imageReaderProxy.getLastFrame())
+        assertEquals(1L, imageReaderProxy.frameGenerationId)
+
+        // Next fresh image bumps frameGenerationId
+        imageReaderProxy.getLastFrame()
+        assertEquals(2L, imageReaderProxy.frameGenerationId)
+    }
+
+    @Test
+    fun frameGenerationId_monotonicAcrossResizeAndClose() {
+        setupImageMock(mockImage, WIDTH, HEIGHT)
+        val mockImage2 = mock(Image::class.java)
+        setupImageMock(mockImage2, WIDTH_2, HEIGHT_2)
+        val mockBitmap2 = mock(Bitmap::class.java)
+        mockWhen(mockBitmapRepository.getDisplayRecorderBitmap(WIDTH, HEIGHT)).thenReturn(mockBitmap)
+        mockWhen(mockBitmap.width).thenReturn(WIDTH)
+        mockWhen(mockBitmap.height).thenReturn(HEIGHT)
+        mockWhen(mockBitmapRepository.getDisplayRecorderBitmap(WIDTH_2, HEIGHT_2)).thenReturn(mockBitmap2)
+        mockWhen(mockBitmap2.width).thenReturn(WIDTH_2)
+        mockWhen(mockBitmap2.height).thenReturn(HEIGHT_2)
+        mockWhen(mockImageReader.acquireLatestImage())
+            .thenReturn(mockImage)
+            .thenReturn(null)
+            .thenReturn(mockImage2)
+
+        imageReaderProxy.resize(SIZE)
+        imageReaderProxy.getLastFrame()
+        assertEquals(1L, imageReaderProxy.frameGenerationId)
+
+        imageReaderProxy.resize(SIZE_2)
+        assertEquals(1L, imageReaderProxy.frameGenerationId)
+        assertNull(imageReaderProxy.getLastFrame())
+        assertEquals(1L, imageReaderProxy.frameGenerationId)
+
+        imageReaderProxy.close()
+        assertEquals(1L, imageReaderProxy.frameGenerationId)
+
+        imageReaderProxy.resize(SIZE_2)
+        imageReaderProxy.getLastFrame()
+        assertEquals(2L, imageReaderProxy.frameGenerationId)
+    }
+
+    @Test
+    fun frameGenerationId_unchangedWhenRuntimeExceptionOrBitmapFailure() {
+        setupImageMock(mockImage, WIDTH, HEIGHT)
+        mockWhen(mockImageReader.acquireLatestImage())
+            .thenThrow(RuntimeException("gralloc lock failed"))
+            .thenReturn(mockImage)
+        imageReaderProxy.resize(SIZE)
+
+        assertThrows(ScreenCaptureException::class.java) {
+            imageReaderProxy.getLastFrame()
+        }
+        assertEquals(0L, imageReaderProxy.frameGenerationId)
+
+        // Fresh image where bitmap allocation fails must not advance generation
+        mockWhen(mockBitmapRepository.getDisplayRecorderBitmap(WIDTH, HEIGHT))
+            .thenThrow(IllegalStateException("oom"))
+
+        assertThrows(ScreenCaptureException::class.java) {
+            imageReaderProxy.getLastFrame()
+        }
+        assertEquals(0L, imageReaderProxy.frameGenerationId)
     }
 
     // ---- helpers ----

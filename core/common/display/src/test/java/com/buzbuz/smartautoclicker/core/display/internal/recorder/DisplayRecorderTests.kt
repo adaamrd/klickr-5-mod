@@ -283,4 +283,40 @@ class DisplayRecorderTests {
 
         verify(mockStoppedListener, never()).onStopped()
     }
+
+    @Test
+    fun frameGenerationId_delegatesAndRemainsMonotonicAcrossStop() = runBlocking {
+        val width = 2
+        val height = 2
+        val mockPlane = mock(Image.Plane::class.java)
+        mockWhen(mockPlane.buffer).thenReturn(ByteBuffer.allocateDirect(width * height * 4))
+        mockWhen(mockPlane.rowStride).thenReturn(width * 4)
+        mockWhen(mockPlane.pixelStride).thenReturn(4)
+        mockWhen(mockScreenImage.width).thenReturn(width)
+        mockWhen(mockScreenImage.height).thenReturn(height)
+        mockWhen(mockScreenImage.planes).thenReturn(arrayOf(mockPlane))
+        mockWhen(mockBitmapRepository.getDisplayRecorderBitmap(width, height))
+            .thenReturn(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
+        mockWhen(mockImageReader.acquireLatestImage())
+            .thenReturn(mockScreenImage)
+            .thenReturn(null)
+
+        assertEquals(0L, displayRecorder.frameGenerationId)
+
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+        displayRecorder.startScreenRecord(TEST_DATA_DISPLAY_SIZE)
+        assertEquals(0L, displayRecorder.frameGenerationId)
+
+        displayRecorder.acquireLatestBitmap()
+        assertEquals(1L, displayRecorder.frameGenerationId)
+
+        // Cached frame must not increment generation
+        displayRecorder.acquireLatestBitmap()
+        assertEquals(1L, displayRecorder.frameGenerationId)
+
+        // Stopping screen record must not reset generation back to 0
+        displayRecorder.stopScreenRecord()
+        assertEquals(1L, displayRecorder.frameGenerationId)
+    }
 }

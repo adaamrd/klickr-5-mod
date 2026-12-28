@@ -511,6 +511,109 @@ class ScalingManagerTests {
         Assert.assertEquals(Point( 100, 200), scaledUpPoint)
     }
 
+    @Test
+    fun `alignWidthToRowStride aligns width down to 64 when at least 128 and 16 otherwise`() {
+        val cases = listOf(
+            Point(1080, 1920) to Point(1024, 1920),
+            Point(128, 200) to Point(128, 200),
+            Point(127, 200) to Point(112, 200),
+            Point(1000, 2000) to Point(960, 2000),
+            Point(16, 100) to Point(16, 100),
+            Point(15, 100) to Point(15, 100),
+            Point(1, 100) to Point(1, 100),
+        )
+
+        cases.forEach { (displaySize, expectedScaledSize) ->
+            mockDisplayConfigManager.mockDisplayConfig(displaySize)
+            val actual = scalingManager.startScaling(
+                quality = TEST_MAX_QUALITY,
+                events = emptyList(),
+                alignWidthToRowStride = true,
+            )
+            Assert.assertEquals("displaySize=$displaySize", expectedScaledSize, actual)
+        }
+    }
+
+    @Test
+    fun `alignWidthToRowStride clamps zero width safely to 1`() {
+        mockDisplayConfigManager.mockDisplayConfig(Point(0, 100))
+
+        val scaled = scalingManager.startScaling(
+            quality = TEST_MAX_QUALITY,
+            events = emptyList(),
+            alignWidthToRowStride = true,
+        )
+
+        Assert.assertEquals(Point(1, 100), scaled)
+        Assert.assertEquals(Point(1, 50), scalingManager.scaleUpDetectionResult(Point(1, 50)))
+    }
+
+    @Test
+    fun `alignWidthToRowStride maps scaleUpDetectionResult with zero X drift`() {
+        mockDisplayConfigManager.mockDisplayConfig(Point(1080, 1920))
+        val scaled = scalingManager.startScaling(
+            quality = TEST_MAX_QUALITY,
+            events = emptyList(),
+            alignWidthToRowStride = true,
+        )
+        Assert.assertEquals(Point(1024, 1920), scaled)
+
+        Assert.assertEquals(Point(0, 0), scalingManager.scaleUpDetectionResult(Point(0, 0)))
+        Assert.assertEquals(Point(270, 480), scalingManager.scaleUpDetectionResult(Point(256, 480)))
+        Assert.assertEquals(Point(540, 960), scalingManager.scaleUpDetectionResult(Point(512, 960)))
+        Assert.assertEquals(Point(1080, 1920), scalingManager.scaleUpDetectionResult(Point(1024, 1920)))
+    }
+
+    @Test
+    fun `alignWidthToRowStride with downscaling tracks separate X and Y ratios`() {
+        val screenSize = Point(1000, 2000)
+        val quality = 1000.0 // raw = 500x1000 -> aligned = 448x1000
+        val condition = createTestCondition(
+            id = 1L,
+            evtId = 1L,
+            area = Rect(250, 200, 500, 400),
+            type = WHOLE_SCREEN,
+        )
+        val event = createTestEvent(1L, listOf(condition))
+
+        mockDisplayConfigManager.mockDisplayConfig(screenSize)
+        val scaled = scalingManager.startScaling(
+            quality = quality,
+            events = listOf(event),
+            alignWidthToRowStride = true,
+        )
+
+        Assert.assertEquals(Point(448, 1000), scaled)
+        Assert.assertEquals(Point(500, 1000), scalingManager.scaleUpDetectionResult(Point(224, 500)))
+        Assert.assertEquals(Point(1000, 2000), scalingManager.scaleUpDetectionResult(Point(448, 1000)))
+
+        val info = scalingManager.getScreenConditionScalingInfo(condition) as ScreenConditionScalingInfo.Image
+        Assert.assertEquals(Rect(112, 100, 224, 200), info.imageArea)
+        Assert.assertEquals(Rect(0, 0, 448, 1000), info.detectionArea)
+    }
+
+    @Test
+    fun `alignWidthToRowStride persists across refreshScaling and resets on stopScaling`() {
+        mockDisplayConfigManager.mockDisplayConfig(Point(1080, 2400))
+        Assert.assertEquals(
+            Point(1024, 2400),
+            scalingManager.startScaling(TEST_MAX_QUALITY, emptyList(), alignWidthToRowStride = true),
+        )
+
+        // Landscape refresh keeps alignment enabled
+        mockDisplayConfigManager.mockDisplayConfig(Point(2400, 1080))
+        Assert.assertEquals(Point(2368, 1080), scalingManager.refreshScaling())
+        Assert.assertEquals(Point(1200, 540), scalingManager.scaleUpDetectionResult(Point(1184, 540)))
+
+        // stopScaling resets alignment flag so a fresh unaligned startScaling stays unaligned
+        scalingManager.stopScaling()
+        mockDisplayConfigManager.mockDisplayConfig(Point(1080, 1920))
+        Assert.assertEquals(
+            Point(1080, 1920),
+            scalingManager.startScaling(TEST_MAX_QUALITY, emptyList()),
+        )
+    }
+
 
     private fun DisplayConfigManager.mockDisplayConfig(screenSize: Point) {
         mockWhen(displayConfig)

@@ -111,6 +111,9 @@ internal class DisplayRecorderImpl @Inject constructor(
         return false
     }
 
+    override val frameGenerationId: Long
+        get() = imageReaderProxy.frameGenerationId
+
     override suspend fun acquireLatestBitmap(): Bitmap? = mutex.withLock {
         imageReaderProxy.getLastFrame()
     }

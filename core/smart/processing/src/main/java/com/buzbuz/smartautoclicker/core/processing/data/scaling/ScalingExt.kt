@@ -31,6 +31,13 @@ internal fun Point.scale(scalingRatio: Double): Point =
         (y * scalingRatio).roundToInt()
     )
 
+internal fun Point.scale(scalingRatioX: Double, scalingRatioY: Double): Point =
+    if (scalingRatioX == 1.0 && scalingRatioY == 1.0) this
+    else Point(
+        (x * scalingRatioX).roundToInt(),
+        (y * scalingRatioY).roundToInt()
+    )
+
 internal fun Rect.scale(scalingRatio: Double): Rect =
     if (scalingRatio == 1.0) this
     else {
@@ -41,6 +48,19 @@ internal fun Rect.scale(scalingRatio: Double): Rect =
             y,
             x + (width() * scalingRatio).roundToInt(),
             y + (height() * scalingRatio).roundToInt()
+        )
+    }
+
+internal fun Rect.scale(scalingRatioX: Double, scalingRatioY: Double): Rect =
+    if (scalingRatioX == 1.0 && scalingRatioY == 1.0) this
+    else {
+        val x = (left * scalingRatioX).roundToInt()
+        val y = (top * scalingRatioY).roundToInt()
+        Rect(
+            x,
+            y,
+            x + (width() * scalingRatioX).roundToInt(),
+            y + (height() * scalingRatioY).roundToInt()
         )
     }
 

@@ -31,6 +31,7 @@ import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 
 import javax.inject.Inject
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 
 class ScalingManager @Inject constructor(
@@ -40,11 +41,19 @@ class ScalingManager @Inject constructor(
     private val conditionScalingInfo: MutableMap<Identifier, ScreenConditionScalingInfo> = mutableMapOf()
 
     private var detectionQuality: Double = QUALITY_MAX
+    private var alignWidthToRowStride: Boolean = false
     private var scalingRatio: Double = 1.0
+    private var scalingRatioX: Double = 1.0
+    private var scalingRatioY: Double = 1.0
 
 
-    internal fun startScaling(quality: Double, events: List<Event>): Point {
+    internal fun startScaling(
+        quality: Double,
+        events: List<Event>,
+        alignWidthToRowStride: Boolean = false,
+    ): Point {
         detectionQuality = quality
+        this.alignWidthToRowStride = alignWidthToRowStride
 
         val scaledScreenSize = refreshScalingMetrics()
         refreshScalingData(scaledScreenSize, events.toConditionsList())
@@ -61,6 +70,7 @@ class ScalingManager @Inject constructor(
 
     internal fun stopScaling() {
         detectionQuality = QUALITY_MAX
+        alignWidthToRowStride = false
 
         val scaledScreenSize = refreshScalingMetrics()
         refreshScalingData(scaledScreenSize, emptyList())
@@ -77,16 +87,52 @@ class ScalingManager @Inject constructor(
         val displaySize: Point = displayConfigManager.displayConfig.sizePx
         val biggestScreenSideSize: Int = max(displaySize.x, displaySize.y)
 
-        scalingRatio =
+        val baseRatio =
             if (biggestScreenSideSize <= detectionQuality) 1.0
             else detectionQuality / biggestScreenSideSize
 
-        val scaledScreenSize = displaySize.scaleDown()
+        val rawScaledSize = displaySize.scale(baseRatio)
+        val scaledScreenSize =
+            if (alignWidthToRowStride) {
+                val alignedWidth = alignWidth(rawScaledSize.x, displaySize.x)
+                if (alignedWidth == rawScaledSize.x) rawScaledSize
+                else Point(alignedWidth, rawScaledSize.y)
+            } else {
+                rawScaledSize
+            }
 
-        Log.i(TAG, "Scaling metrics refreshed: ratio=$scalingRatio, screenSize=$displaySize, " +
-                "scaledScreenSize=$scaledScreenSize")
+        scalingRatio = baseRatio
+        scalingRatioX =
+            if (alignWidthToRowStride && displaySize.x > 0 && scaledScreenSize.x != rawScaledSize.x) {
+                scaledScreenSize.x.toDouble() / displaySize.x
+            } else {
+                baseRatio
+            }
+        scalingRatioY =
+            if (alignWidthToRowStride && displaySize.y > 0 && scaledScreenSize.y != rawScaledSize.y) {
+                scaledScreenSize.y.toDouble() / displaySize.y
+            } else {
+                baseRatio
+            }
+
+        Log.i(
+            TAG,
+            "Scaling metrics refreshed: ratio=$scalingRatio, ratioX=$scalingRatioX, ratioY=$scalingRatioY, " +
+                "alignWidth=$alignWidthToRowStride, screenSize=$displaySize, scaledScreenSize=$scaledScreenSize",
+        )
 
         return scaledScreenSize
+    }
+
+    private fun alignWidth(width: Int, maxWidth: Int): Int {
+        val clampedMax = maxWidth.coerceAtLeast(1)
+        val clamped = width.coerceIn(1, clampedMax)
+        val aligned = when {
+            clamped >= ALIGN_64_THRESHOLD -> clamped and (ALIGN_64_STEP - 1).inv()
+            clamped >= ALIGN_16_STEP -> clamped and (ALIGN_16_STEP - 1).inv()
+            else -> clamped
+        }
+        return aligned.coerceIn(1, clampedMax)
     }
 
     private fun refreshScalingData(scaledScreenSize: Point, screenConditions: List<ScreenCondition>) {
@@ -151,11 +197,18 @@ class ScalingManager @Inject constructor(
     private fun List<Event>.toConditionsList(): List<ScreenCondition> =
         fold(listOf()) { acc, event -> acc + event.conditions.filterIsInstance<ScreenCondition>() }
 
-    private fun Point.scaleDown(): Point = scale(scalingRatio)
-    private fun Point.scaleUp(): Point = scale(scalingRatio.inverseScalingRatio())
-    private fun Rect.scaleDown(): Rect = scale(scalingRatio)
-    private fun Double.inverseScalingRatio(): Double = 1.0 / this
+    private fun Point.scaleDown(): Point = scale(scalingRatioX, scalingRatioY)
+    private fun Point.scaleUp(): Point =
+        if (scalingRatioX == 1.0 && scalingRatioY == 1.0) this
+        else Point(
+            if (scalingRatioX > 0.0) (x / scalingRatioX).roundToInt() else x,
+            if (scalingRatioY > 0.0) (y / scalingRatioY).roundToInt() else y,
+        )
+    private fun Rect.scaleDown(): Rect = scale(scalingRatioX, scalingRatioY)
 }
 
+private const val ALIGN_64_THRESHOLD = 128
+private const val ALIGN_64_STEP = 64
+private const val ALIGN_16_STEP = 16
 private const val QUALITY_MAX = 10000.0
 private const val TAG = "ScalingManager"

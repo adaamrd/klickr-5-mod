@@ -28,6 +28,7 @@
     </plurals>
     <string name="field_permission_granted">Granted</string>
     <string name="field_permission_not_granted">Not granted</string>
+    <string name="field_permission_stopped_by_system" translatable="false">Enabled in Settings, stopped by system</string>
     <string name="dialog_title_add_scenario">New scenario</string>
     <string name="menu_item_title_search">Search</string>
     <string name="menu_item_title_settings">Settings</string>

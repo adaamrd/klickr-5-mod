@@ -24,6 +24,7 @@ import android.hardware.display.VirtualDisplay
 import android.media.Image
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -125,6 +126,20 @@ internal class MediaProjectionProxy @Inject constructor() {
             Log.i(TAG, "Projection stopped by the user")
             // We only notify, we let the detector take care of calling stopScreenRecord
             onStopListener?.invoke()
+        }
+
+        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+            Log.i(TAG, "Captured content visibility changed: isVisible=$isVisible")
+        }
+
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+            if (width <= 0 || height <= 0) {
+                Log.w(TAG, "Ignoring invalid captured content resize: ${width}x${height}")
+                return
+            }
+            Log.i(TAG, "Captured content resized: ${width}x${height}")
         }
     }
 }

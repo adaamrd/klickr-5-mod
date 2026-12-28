@@ -20,6 +20,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -40,6 +41,8 @@ import kotlinx.coroutines.runBlocking
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +50,7 @@ import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
 import org.mockito.Mock
 import org.mockito.Mockito.inOrder
+import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
@@ -54,6 +58,8 @@ import org.mockito.Mockito.`when` as mockWhen
 import org.mockito.MockitoAnnotations
 
 import org.robolectric.annotation.Config
+
+import java.nio.ByteBuffer
 
 /** Test the [DisplayRecorderImpl] class. */
 @RunWith(AndroidJUnit4::class)
@@ -226,5 +232,55 @@ class DisplayRecorderTests {
         projectionCbCaptor.value.onStop()
 
         verify(mockStoppedListener).onStopped()
+    }
+
+    @Test
+    fun validateScreenCapture_returnsTrueWhenFrameReceived() = runBlocking {
+        val width = 2
+        val height = 2
+        val mockPlane = mock(Image.Plane::class.java)
+        mockWhen(mockPlane.buffer).thenReturn(ByteBuffer.allocateDirect(width * height * 4))
+        mockWhen(mockPlane.rowStride).thenReturn(width * 4)
+        mockWhen(mockPlane.pixelStride).thenReturn(4)
+        mockWhen(mockScreenImage.width).thenReturn(width)
+        mockWhen(mockScreenImage.height).thenReturn(height)
+        mockWhen(mockScreenImage.planes).thenReturn(arrayOf(mockPlane))
+        mockWhen(mockBitmapRepository.getDisplayRecorderBitmap(width, height))
+            .thenReturn(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
+
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+        displayRecorder.startScreenRecord(TEST_DATA_DISPLAY_SIZE)
+
+        assertTrue(displayRecorder.validateScreenCapture())
+    }
+
+    @Test
+    fun validateScreenCapture_returnsFalseOnTimeoutWithZeroFrames() = runBlocking {
+        mockWhen(mockImageReader.acquireLatestImage()).thenReturn(null)
+
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+        displayRecorder.startScreenRecord(TEST_DATA_DISPLAY_SIZE)
+
+        assertFalse(displayRecorder.validateScreenCapture())
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun onCapturedContentCallbacks_api34_handleValidAndInvalidValuesSafely() = runBlocking {
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+
+        val projectionCbCaptor = ArgumentCaptor.forClass(MediaProjection.Callback::class.java)
+        verify(mockMediaProjection).registerCallback(projectionCbCaptor.capture(), anyNotNull())
+
+        projectionCbCaptor.value.onCapturedContentVisibilityChanged(true)
+        projectionCbCaptor.value.onCapturedContentVisibilityChanged(false)
+        projectionCbCaptor.value.onCapturedContentResize(1080, 2400)
+        projectionCbCaptor.value.onCapturedContentResize(0, -1)
+        projectionCbCaptor.value.onCapturedContentResize(-10, 100)
+
+        verify(mockStoppedListener, never()).onStopped()
     }
 }

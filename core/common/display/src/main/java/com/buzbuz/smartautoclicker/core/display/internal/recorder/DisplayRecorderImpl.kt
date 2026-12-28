@@ -108,7 +108,7 @@ internal class DisplayRecorderImpl @Inject constructor(
             }
         }
 
-        return true
+        return false
     }
 
     override suspend fun acquireLatestBitmap(): Bitmap? = mutex.withLock {

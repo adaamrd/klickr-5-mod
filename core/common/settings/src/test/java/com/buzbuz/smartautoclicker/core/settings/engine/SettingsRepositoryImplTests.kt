@@ -38,6 +38,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsRepositoryImplTests {
 
+    private val forceEntireScreenFlow = MutableStateFlow(false)
     private val showOnLockScreenFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
 
@@ -50,7 +51,7 @@ class SettingsRepositoryImplTests {
     fun setUp() {
         every { mockDataSource.isLegacyActionUiEnabled() } returns MutableStateFlow(false)
         every { mockDataSource.isLegacyNotificationUiEnabled() } returns MutableStateFlow(false)
-        every { mockDataSource.isEntireScreenCaptureForced() } returns MutableStateFlow(false)
+        every { mockDataSource.isEntireScreenCaptureForced() } returns forceEntireScreenFlow
         every { mockDataSource.isFilterScenarioUiEnabled() } returns MutableStateFlow(false)
         every { mockDataSource.isInputBlockWorkaroundEnabled() } returns inputBlockWorkaroundFlow
         every { mockDataSource.showOnLockScreen() } returns showOnLockScreenFlow
@@ -95,5 +96,26 @@ class SettingsRepositoryImplTests {
 
         coVerify(exactly = 1) { mockDataSource.toggleShowOnLockScreen() }
         coVerify(exactly = 0) { mockDataSource.toggleInputBlockWorkaround() }
+    }
+
+    @Test
+    fun `isEntireScreenCaptureForced reflects data source value`() {
+        forceEntireScreenFlow.value = true
+
+        assertTrue(repository.isEntireScreenCaptureForced())
+    }
+
+    @Test
+    fun `isEntireScreenCaptureForcedFlow reflects data source value`() = runTest {
+        forceEntireScreenFlow.value = true
+
+        assertTrue(repository.isEntireScreenCaptureForcedFlow.first())
+    }
+
+    @Test
+    fun `toggleForceEntireScreenCapture toggles data source`() {
+        repository.toggleForceEntireScreenCapture()
+
+        coVerify(exactly = 1) { mockDataSource.toggleForceEntireScreenCapture() }
     }
 }

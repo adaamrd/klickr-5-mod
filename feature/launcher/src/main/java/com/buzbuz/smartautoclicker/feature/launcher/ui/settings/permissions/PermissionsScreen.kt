@@ -31,16 +31,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,17 +58,23 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.appbar.AppTopBar
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.dividers.HorizontalFieldDivider
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.Chevron
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.SelectorField
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.lists.SectionHeader
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.text.FieldDescription
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.text.TitleAndDescription
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ComponentPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ScreenPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
+import com.buzbuz.smartautoclicker.core.common.quality.domain.openAppDetailsSettings
+import com.buzbuz.smartautoclicker.core.common.quality.domain.openHyperOsAutostartSettings
+import com.buzbuz.smartautoclicker.core.common.quality.domain.openIgnoreBatteryOptimizationsSettings
 import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermission
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionState
 
 import com.buzbuz.smartautoclicker.core.common.designsystem.R as DesignSystemR
 import com.buzbuz.smartautoclicker.core.common.permissions.R as PermissionsR
+import com.buzbuz.smartautoclicker.core.common.quality.R as QualityR
 
 /** Displays the state of the permissions used by Klick'r, and allows to request them. */
 @Composable
@@ -73,16 +83,22 @@ fun PermissionsScreen(
     viewModel: PermissionsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val diagnosticsState by viewModel.diagnosticsState.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? ComponentActivity
+    val context = LocalContext.current
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
     Permissions(
         permissions = uiState,
+        diagnostics = diagnosticsState,
         onNavigateUp = dropUnlessResumed(block = onNavigateUp),
         onPermissionClick = { permission ->
             activity?.let { viewModel.requestPermission(it, permission) }
         },
+        onAppDetailsClick = dropUnlessResumed { openAppDetailsSettings(context) },
+        onBatteryOptimizationClick = dropUnlessResumed { openIgnoreBatteryOptimizationsSettings(context) },
+        onHyperOsAutostartClick = dropUnlessResumed { openHyperOsAutostartSettings(context) },
     )
 }
 
@@ -93,6 +109,10 @@ internal fun Permissions(
     onNavigateUp: () -> Unit,
     onPermissionClick: (ServicePermission) -> Unit,
     modifier: Modifier = Modifier,
+    diagnostics: PermissionsDiagnosticsState = PermissionsDiagnosticsState(),
+    onAppDetailsClick: () -> Unit = {},
+    onBatteryOptimizationClick: () -> Unit = {},
+    onHyperOsAutostartClick: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
@@ -121,12 +141,106 @@ internal fun Permissions(
             ) {
                 permissions.forEachIndexed { index, state ->
                     if (index != 0) HorizontalFieldDivider()
+                    val isStoppedBySystem = state.permission == ServicePermission.ACCESSIBILITY_SERVICE &&
+                        diagnostics.isAccessibilityKilledBySystem
                     PermissionItem(
                         state = state,
+                        isStoppedBySystem = isStoppedBySystem,
                         onClick = dropUnlessResumed { onPermissionClick(state.permission) },
                     )
                 }
+
+                if (diagnostics.isAccessibilityKilledBySystem) {
+                    AccessibilityKilledWarningCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = KlickrTheme.spacing.m),
+                    )
+                }
+
+                SectionHeader(
+                    title = stringResource(QualityR.string.title_device_reliability),
+                    icon = DesignSystemR.drawable.ds_ic_settings,
+                )
+
+                SelectorField(
+                    title = stringResource(QualityR.string.field_app_details_title),
+                    description = FieldDescription.Single(stringResource(QualityR.string.field_app_details_desc)),
+                    icon = {
+                        Icon(
+                            painter = painterResource(DesignSystemR.drawable.ds_ic_settings),
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = dropUnlessResumed(block = onAppDetailsClick),
+                )
+
+                HorizontalFieldDivider()
+
+                SelectorField(
+                    title = stringResource(QualityR.string.field_battery_optimization_title),
+                    description = FieldDescription.Single(
+                        stringResource(
+                            if (diagnostics.isIgnoringBatteryOptimizations) {
+                                QualityR.string.field_battery_optimization_unrestricted
+                            } else {
+                                QualityR.string.field_battery_optimization_restricted
+                            }
+                        )
+                    ),
+                    icon = if (diagnostics.isIgnoringBatteryOptimizations) {
+                        {
+                            Icon(
+                                painter = painterResource(DesignSystemR.drawable.ds_ic_confirm),
+                                contentDescription = null,
+                                tint = KlickrTheme.colors.success,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = dropUnlessResumed(block = onBatteryOptimizationClick),
+                )
+
+                if (diagnostics.isXiaomiDevice) {
+                    HorizontalFieldDivider()
+
+                    SelectorField(
+                        title = stringResource(QualityR.string.field_hyperos_autostart_title),
+                        description = FieldDescription.Single(
+                            stringResource(QualityR.string.field_hyperos_autostart_desc)
+                        ),
+                        onClick = dropUnlessResumed(block = onHyperOsAutostartClick),
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun AccessibilityKilledWarningCard(modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(
+            containerColor = KlickrTheme.colors.warningContainer,
+            contentColor = KlickrTheme.colors.warning,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(KlickrTheme.spacing.l),
+            verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xs),
+        ) {
+            Text(
+                text = stringResource(QualityR.string.accessibility_killed_warning_title),
+                style = KlickrTheme.typography.fieldTitle,
+            )
+            Text(
+                text = stringResource(QualityR.string.accessibility_killed_warning_message),
+                style = KlickrTheme.typography.fieldDescription,
+            )
         }
     }
 }
@@ -137,7 +251,14 @@ private fun PermissionItem(
     state: ServicePermissionState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isStoppedBySystem: Boolean = false,
 ) {
+    val descriptionRes = when {
+        state.isGranted -> R.string.field_permission_granted
+        isStoppedBySystem -> R.string.field_permission_stopped_by_system
+        else -> R.string.field_permission_not_granted
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -148,12 +269,7 @@ private fun PermissionItem(
     ) {
         TitleAndDescription(
             title = stringResource(state.permission.titleRes),
-            description = FieldDescription.Single(
-                stringResource(
-                    if (state.isGranted) R.string.field_permission_granted
-                    else R.string.field_permission_not_granted
-                )
-            ),
+            description = FieldDescription.Single(stringResource(descriptionRes)),
             isError = !state.isGranted,
             modifier = Modifier.weight(1f),
         )
@@ -188,6 +304,11 @@ private fun PermissionsPreview() {
             permissions = ServicePermission.entries.mapIndexed { index, permission ->
                 ServicePermissionState(permission = permission, isGranted = index % 2 == 0)
             },
+            diagnostics = PermissionsDiagnosticsState(
+                isAccessibilityKilledBySystem = true,
+                isIgnoringBatteryOptimizations = false,
+                isXiaomiDevice = true,
+            ),
             onNavigateUp = {},
             onPermissionClick = {},
         )

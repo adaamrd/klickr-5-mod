@@ -23,4 +23,18 @@
         Please refer to the following website to find more insight about that issue and how you can improve the permission stability.</string>
     <string name="button_open_dont_kill_my_app" translatable="false">Don\'t kill my app</string>
 
+    <string name="title_device_reliability" translatable="false">Background reliability</string>
+    <string name="accessibility_killed_warning_title" translatable="false">Accessibility service stopped by system</string>
+    <string name="accessibility_killed_warning_message" translatable="false">Klick\'r is enabled in Accessibility settings, but the system stopped or killed it. Toggle it off and back on, then allow unrestricted background activity and Autostart below.</string>
+    <string name="field_app_details_title" translatable="false">App info (Restricted settings)</string>
+    <string name="field_app_details_desc" translatable="false">Open App info to enable Allow restricted settings if Accessibility is blocked.</string>
+    <string name="field_battery_optimization_title" translatable="false">Battery optimization</string>
+    <string name="field_battery_optimization_unrestricted" translatable="false">Unrestricted</string>
+    <string name="field_battery_optimization_restricted" translatable="false">Restricted. Allow unrestricted battery use so Klick\'r isn\'t killed.</string>
+    <string name="field_hyperos_autostart_title" translatable="false">HyperOS Autostart</string>
+    <string name="field_hyperos_autostart_desc" translatable="false">Enable Autostart in Security settings so HyperOS keeps Klick\'r alive.</string>
+    <string name="button_open_app_details" translatable="false">App info (Restricted settings)</string>
+    <string name="button_open_battery_settings" translatable="false">Ignore battery optimizations</string>
+    <string name="button_open_hyperos_autostart" translatable="false">HyperOS Autostart</string>
+
 </resources>

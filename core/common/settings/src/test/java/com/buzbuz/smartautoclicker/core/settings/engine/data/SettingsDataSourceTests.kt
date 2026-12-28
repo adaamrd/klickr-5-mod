@@ -23,9 +23,17 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
+import com.buzbuz.smartautoclicker.core.settings.engine.SettingsRepositoryImpl
+import com.buzbuz.smartautoclicker.core.settings.engine.data.ScenarioSortSettingsDataSource
+
+import io.mockk.every
+import io.mockk.mockk
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 
 import org.junit.After
@@ -76,5 +84,54 @@ class SettingsDataSourceTests {
         dataSource.toggleShowOnLockScreen()
 
         assertFalse(dataSource.showOnLockScreen().first())
+    }
+
+    @Test
+    fun forceEntireScreen_defaultFalseOnApi29() = runTest {
+        assertFalse(dataSource.isEntireScreenCaptureForced().first())
+    }
+
+    @Test
+    fun toggleForceEntireScreen_onApi29() = runTest {
+        dataSource.toggleForceEntireScreenCapture()
+
+        assertTrue(dataSource.isEntireScreenCaptureForced().first())
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+    fun forceEntireScreen_defaultTrueOnApi35() = runTest {
+        assertTrue(dataSource.isEntireScreenCaptureForced().first())
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+    fun toggleForceEntireScreen_fromDefaultTrueOnApi35() = runTest {
+        dataSource.toggleForceEntireScreenCapture()
+
+        assertFalse(dataSource.isEntireScreenCaptureForced().first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
+    fun repositoryInitialForceEntireScreen_isTrueOnApi35() {
+        val mockDataSource: SettingsDataSource = mockk(relaxed = true)
+        val mockSortDataSource: ScenarioSortSettingsDataSource = mockk()
+        every { mockDataSource.isLegacyActionUiEnabled() } returns emptyFlow()
+        every { mockDataSource.isLegacyNotificationUiEnabled() } returns emptyFlow()
+        every { mockDataSource.isEntireScreenCaptureForced() } returns emptyFlow()
+        every { mockDataSource.isFilterScenarioUiEnabled() } returns emptyFlow()
+        every { mockDataSource.isInputBlockWorkaroundEnabled() } returns emptyFlow()
+        every { mockDataSource.showOnLockScreen() } returns emptyFlow()
+        every { mockSortDataSource.getSortConfig() } returns emptyFlow()
+
+        val repository = SettingsRepositoryImpl(
+            ioDispatcher = UnconfinedTestDispatcher(),
+            dataSource = mockDataSource,
+            scenarioSortSettingsDatasource = mockSortDataSource,
+        )
+
+        assertTrue(repository.isEntireScreenCaptureForced())
     }
 }

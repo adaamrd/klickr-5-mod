@@ -16,14 +16,21 @@
  */
 package com.buzbuz.smartautoclicker.feature.launcher.ui.settings.permissions
 
+import android.content.Context
+
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.ViewModel
 
+import com.buzbuz.smartautoclicker.core.base.data.AppComponentsProvider
+import com.buzbuz.smartautoclicker.core.common.quality.domain.isAccessibilityServiceEnabledInSystem
+import com.buzbuz.smartautoclicker.core.common.quality.domain.isIgnoringBatteryOptimizations
+import com.buzbuz.smartautoclicker.core.common.quality.domain.isXiaomiDevice
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermission
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionState
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionsUseCase
 
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,21 +38,53 @@ import kotlinx.coroutines.flow.asStateFlow
 
 import javax.inject.Inject
 
+data class PermissionsDiagnosticsState(
+    val isAccessibilityKilledBySystem: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false,
+    val isXiaomiDevice: Boolean = false,
+)
+
 @HiltViewModel
 class PermissionsViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val appComponentsProvider: AppComponentsProvider,
     private val servicePermissions: ServicePermissionsUseCase,
 ) : ViewModel() {
 
+    private val initialStates: List<ServicePermissionState> = servicePermissions.getStates()
+
     private val _uiState: MutableStateFlow<List<ServicePermissionState>> =
-        MutableStateFlow(servicePermissions.getStates())
+        MutableStateFlow(initialStates)
     val uiState: StateFlow<List<ServicePermissionState>> = _uiState.asStateFlow()
+
+    private val _diagnosticsState: MutableStateFlow<PermissionsDiagnosticsState> =
+        MutableStateFlow(readDiagnosticsState(initialStates))
+    val diagnosticsState: StateFlow<PermissionsDiagnosticsState> = _diagnosticsState.asStateFlow()
 
     /** The user may come back from the settings of the device, with a permission granted or revoked. */
     fun refresh() {
-        _uiState.value = servicePermissions.getStates()
+        val states = servicePermissions.getStates()
+        _uiState.value = states
+        _diagnosticsState.value = readDiagnosticsState(states)
     }
 
     fun requestPermission(activity: ComponentActivity, permission: ServicePermission) {
         servicePermissions.request(activity, permission)
+    }
+
+    private fun readDiagnosticsState(permissionStates: List<ServicePermissionState>): PermissionsDiagnosticsState {
+        val isAccessibilityGranted = permissionStates
+            .firstOrNull { it.permission == ServicePermission.ACCESSIBILITY_SERVICE }
+            ?.isGranted ?: false
+        val isEnabledInSystem = isAccessibilityServiceEnabledInSystem(
+            context = context,
+            componentName = appComponentsProvider.klickrServiceComponentName,
+        )
+
+        return PermissionsDiagnosticsState(
+            isAccessibilityKilledBySystem = !isAccessibilityGranted && isEnabledInSystem,
+            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations(context),
+            isXiaomiDevice = isXiaomiDevice(),
+        )
     }
 }

@@ -17,6 +17,7 @@
 package com.buzbuz.smartautoclicker.core.settings.engine.data
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -60,6 +61,9 @@ internal class SettingsDataSource @Inject constructor(
 
         val KEY_PRO_GRACE_REMINDER_DISMISSED_AT: Preferences.Key<Long> =
             longPreferencesKey("proGraceReminderDismissedAt")
+
+        internal val defaultForceEntireScreen: Boolean
+            get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
     }
 
     private val dataStore: PreferencesDataStore =
@@ -95,11 +99,12 @@ internal class SettingsDataSource @Inject constructor(
         }
 
     internal fun isEntireScreenCaptureForced(): Flow<Boolean> =
-        dataStore.data.map { preferences -> preferences[KEY_FORCE_ENTIRE_SCREEN] ?: false }
+        dataStore.data.map { preferences -> preferences[KEY_FORCE_ENTIRE_SCREEN] ?: defaultForceEntireScreen }
 
     internal suspend fun toggleForceEntireScreenCapture() =
         dataStore.edit { preferences ->
-            preferences[KEY_FORCE_ENTIRE_SCREEN] = !(preferences[KEY_FORCE_ENTIRE_SCREEN] ?: false)
+            preferences[KEY_FORCE_ENTIRE_SCREEN] =
+                !(preferences[KEY_FORCE_ENTIRE_SCREEN] ?: defaultForceEntireScreen)
         }
 
     internal fun isInputBlockWorkaroundEnabled(): Flow<Boolean> =

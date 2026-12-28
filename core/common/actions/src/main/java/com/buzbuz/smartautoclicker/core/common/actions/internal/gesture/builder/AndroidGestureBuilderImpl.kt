@@ -29,6 +29,7 @@ import com.buzbuz.smartautoclicker.core.common.actions.internal.model.HELD_POINT
 import com.buzbuz.smartautoclicker.core.common.actions.internal.model.HeldPointerImpl
 import com.buzbuz.smartautoclicker.core.common.actions.model.BuiltGesture
 import com.buzbuz.smartautoclicker.core.common.actions.model.HeldPointer
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedSegment
 
@@ -40,9 +41,11 @@ import kotlin.random.Random
  * resolved fingers are sliced into the [GestureDescription] to dispatch.
  *
  * @param random the source for the randomization of positions and durations, or null for exact values.
+ * @param humanizerConfig optional humanization parameters applied when enabled; defaults to [HumanizerConfig.LEGACY].
  */
 internal abstract class AndroidGestureBuilderImpl(
-    private val random: Random?,
+    protected val random: Random?,
+    protected val humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
 ) : AndroidGestureBuilder {
 
     /**
@@ -52,7 +55,7 @@ internal abstract class AndroidGestureBuilderImpl(
     protected abstract val supportsStrokeContinuation: Boolean
 
     override fun newFinger(index: Int, startTimeMs: Long): ResolvedFingerBuilder =
-        ResolvedFingerBuilderImpl(index, startTimeMs, random, supportsStrokeContinuation)
+        ResolvedFingerBuilderImpl(index, startTimeMs, random, supportsStrokeContinuation, humanizerConfig)
 
     override fun build(
         fingers: List<ResolvedFinger>,

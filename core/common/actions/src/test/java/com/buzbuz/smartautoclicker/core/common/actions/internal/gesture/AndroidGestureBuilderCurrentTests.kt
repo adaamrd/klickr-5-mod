@@ -34,11 +34,16 @@ import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.GestureB
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.GestureBuilderTestData.release
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.GestureBuilderTestData.wait
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.AndroidGestureBuilderCurrent
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+
+import kotlin.random.Random
 
 /** Tests the slicing of a gesture into continued strokes by [AndroidGestureBuilderCurrent]. */
 @RunWith(AndroidJUnit4::class)
@@ -264,5 +269,107 @@ class AndroidGestureBuilderCurrentTests {
         // Slice 100-300ms: the first finger stays held until its release.
         assertStrokesCount(1, chain[1])
         assertHoldStroke(chain[1].getStroke(0), 0L, 200L, Point(0, 0), continues = holdStroke)
+    }
+
+    @Test
+    fun humanizerBezier_swipe_producesCurvedPathWithExactEndpointsAndNonNegativeCoords() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 0,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.1f,
+        )
+        val curvedBuilder = AndroidGestureBuilderCurrent(Random(7), config)
+
+        val chains = curvedBuilder.build(newGesture(newFinger(0L, press(100, 200), move(400, 200, 300L), release())))
+
+        assertChainsCount(1, chains)
+        val stroke = chains!!.first().single().getStroke(0)
+        assertEquals(Point(100, 200), stroke.points.first())
+        assertEquals(Point(400, 200), stroke.points.last())
+        assertTrue("Expected Bezier curve to bend away from straight line", stroke.points.any { it.y != 200 })
+        assertTrue("All points must remain non-negative", stroke.points.all { it.x >= 0 && it.y >= 0 })
+    }
+
+    @Test
+    fun humanizerBezier_edgeSwipe_clampsControlPointToNonNegativeCoords() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 0,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.15f,
+        )
+        val gesture = newGesture(newFinger(0L, press(0, 0), move(200, 0, 200L), release()))
+
+        repeat(20) { seed ->
+            val stroke = AndroidGestureBuilderCurrent(Random(seed), config).build(gesture)!!.first().single().getStroke(0)
+            assertEquals(Point(0, 0), stroke.points.first())
+            assertEquals(Point(200, 0), stroke.points.last())
+            assertTrue("All points must remain non-negative", stroke.points.all { it.x >= 0 && it.y >= 0 })
+        }
+    }
+
+    @Test
+    fun humanizerBezier_hold_remainsSinglePointUnbent() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 0,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.2f,
+        )
+        val curvedBuilder = AndroidGestureBuilderCurrent(Random(7), config)
+
+        val chains = curvedBuilder.build(newGesture(newFinger(0L, press(100, 200), wait(300L), release())))
+
+        assertChainsCount(1, chains)
+        val stroke = chains!!.first().single().getStroke(0)
+        assertEquals(listOf(Point(100, 200)), stroke.points)
+    }
+
+    @Test
+    fun humanizerBezier_shortSegment_staysStraight() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 0,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.2f,
+        )
+        val curvedBuilder = AndroidGestureBuilderCurrent(Random(7), config)
+
+        val stroke = curvedBuilder
+            .build(newGesture(newFinger(0L, press(100, 200), move(105, 200, 100L), release())))!!
+            .first()
+            .single()
+            .getStroke(0)
+
+        assertEquals(Point(100, 200), stroke.points.first())
+        assertEquals(Point(105, 200), stroke.points.last())
+        assertTrue("Short segment should remain straight", stroke.points.all { it.y == 200 })
+    }
+
+    @Test
+    fun humanizerBezier_disabled_staysStraight() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 0,
+            bezierEnabled = false,
+            bezierCurvatureRatio = 0.2f,
+        )
+        val straightBuilder = AndroidGestureBuilderCurrent(Random(7), config)
+
+        val stroke = straightBuilder
+            .build(newGesture(newFinger(0L, press(100, 200), move(400, 200, 300L), release())))!!
+            .first()
+            .single()
+            .getStroke(0)
+
+        assertEquals(Point(100, 200), stroke.points.first())
+        assertEquals(Point(400, 200), stroke.points.last())
+        assertTrue("Disabled Bezier should remain straight", stroke.points.all { it.y == 200 })
     }
 }

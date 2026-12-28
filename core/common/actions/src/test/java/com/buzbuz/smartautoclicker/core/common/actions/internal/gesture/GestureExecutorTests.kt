@@ -376,6 +376,110 @@ class GestureExecutorTests {
         verify(service, never()).dispatchGesture(any(), any(), any())
     }
 
+    @Test
+    fun dispatchBuiltGesture_touchGraceEnabled_startsAndKeepsWatcherRunningAfterCompletion() = runTest {
+        executor.setTouchGracePauseEnabled(true)
+
+        val result = async { executor.dispatchBuiltGesture(service, builtGesture(listOf(gesture()))) }
+        runCurrent()
+        verify(service).dispatchGesture(any(), callbackCaptor.capture(), any())
+        callbackCaptor.value.onCompleted(null)
+
+        assertTrue(result.await())
+        inOrder(userTouchWatcher, service).apply {
+            verify(userTouchWatcher).start(service)
+            verify(userTouchWatcher).setOwnGestureInFlight(true)
+            verify(service).dispatchGesture(any(), any(), any())
+            verify(userTouchWatcher).recordDispatchedGestureEnd(anyLong())
+            verify(userTouchWatcher).setOwnGestureInFlight(false)
+        }
+        verify(userTouchWatcher, never()).stop()
+    }
+
+    @Test
+    fun dispatchBuiltGesture_dispatchException_recordsEndAndClearsInFlight() = runTest {
+        doThrow(IllegalStateException("Accessibility service is unavailable"))
+            .`when`(service)
+            .dispatchGesture(any(), any(), any())
+
+        assertFalse(executor.dispatchBuiltGesture(service, builtGesture(listOf(gesture()))))
+        inOrder(userTouchWatcher).apply {
+            verify(userTouchWatcher).setOwnGestureInFlight(true)
+            verify(userTouchWatcher).recordDispatchedGestureEnd(anyLong())
+            verify(userTouchWatcher).setOwnGestureInFlight(false)
+        }
+    }
+
+    @Test
+    fun dispatchBuiltGesture_cancelledWithGraceEnabled_recordsEndClearsInFlightAndKeepsWatcher() = runTest {
+        executor.setTouchGracePauseEnabled(true)
+
+        val result = async { executor.dispatchBuiltGesture(service, builtGesture(listOf(gesture()))) }
+        runCurrent()
+        verify(service).dispatchGesture(any(), callbackCaptor.capture(), any())
+        callbackCaptor.value.onCancelled(null)
+
+        assertFalse(result.await())
+        inOrder(userTouchWatcher).apply {
+            verify(userTouchWatcher).setOwnGestureInFlight(true)
+            verify(userTouchWatcher).recordDispatchedGestureEnd(anyLong())
+            verify(userTouchWatcher).setOwnGestureInFlight(false)
+        }
+        verify(userTouchWatcher, never()).stop()
+    }
+
+    @Test
+    fun dispatchBuiltGesture_timeout_recordsEndAndClearsInFlight() = runTest {
+        val result = async { executor.dispatchBuiltGesture(service, builtGesture(listOf(gesture()))) }
+        runCurrent()
+        advanceTimeBy(200.milliseconds)
+
+        assertFalse(result.await())
+        inOrder(userTouchWatcher).apply {
+            verify(userTouchWatcher).setOwnGestureInFlight(true)
+            verify(userTouchWatcher).recordDispatchedGestureEnd(anyLong())
+            verify(userTouchWatcher).setOwnGestureInFlight(false)
+        }
+    }
+
+    @Test
+    fun startAndStopUserTouchWatching_respectsGracePauseAndHeldPointerState() {
+        executor.startUserTouchWatchingIfNeeded(service)
+        verify(userTouchWatcher, never()).start(service)
+
+        executor.setTouchGracePauseEnabled(true)
+        executor.startUserTouchWatchingIfNeeded(service)
+        verify(userTouchWatcher).start(service)
+
+        executor.stopUserTouchWatchingIfNotHeld()
+        verify(userTouchWatcher, never()).stop()
+
+        executor.setTouchGracePauseEnabled(false)
+        verify(userTouchWatcher).clearGracePause()
+        verify(userTouchWatcher).stop()
+    }
+
+    @Test
+    fun isUserTouchGraceActive_returnsFalseWhenDisabled_delegatesWhenEnabled() {
+        mockWhen(userTouchWatcher.isGracePauseActive(anyLong(), anyLong())).thenReturn(true)
+
+        assertFalse(executor.isUserTouchGraceActive(2_500L))
+        verify(userTouchWatcher, never()).isGracePauseActive(anyLong(), anyLong())
+
+        executor.setTouchGracePauseEnabled(true)
+        assertTrue(executor.isUserTouchGraceActive(2_500L))
+        verify(userTouchWatcher).isGracePauseActive(anyLong(), anyLong())
+    }
+
+    @Test
+    fun clear_stopsWatcherClearsInFlightAndClearsGracePause() {
+        executor.clear(service)
+
+        verify(userTouchWatcher).stop()
+        verify(userTouchWatcher).setOwnGestureInFlight(false)
+        verify(userTouchWatcher).clearGracePause()
+    }
+
     private fun builtGesture(vararg chains: List<GestureDescription>, held: HeldPointer? = null): BuiltGesture =
         BuiltGestureImpl(chains.toList(), held)
 

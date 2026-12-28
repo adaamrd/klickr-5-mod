@@ -24,12 +24,16 @@ import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.GestureE
 import com.buzbuz.smartautoclicker.core.common.actions.internal.notification.NotificationRequestExecutor
 import com.buzbuz.smartautoclicker.core.common.actions.internal.text.TextExecutor
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when` as mockWhen
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -40,13 +44,15 @@ class AndroidActionExecutorImplTests {
     private val intent = Intent(Intent.ACTION_BOOT_COMPLETED)
 
     private lateinit var service: AccessibilityService
+    private lateinit var gestureExecutor: GestureExecutor
     private lateinit var executor: AndroidActionExecutorImpl
 
     @Before
     fun setUp() {
         service = mock(AccessibilityService::class.java)
+        gestureExecutor = mock(GestureExecutor::class.java)
         executor = AndroidActionExecutorImpl(
-            gestureExecutor = mock(GestureExecutor::class.java),
+            gestureExecutor = gestureExecutor,
             notificationRequestExecutor = mock(NotificationRequestExecutor::class.java),
             textExecutor = mock(TextExecutor::class.java),
         )
@@ -67,5 +73,31 @@ class AndroidActionExecutorImplTests {
         executor.sendBroadcast(intent)
 
         verify(service).sendBroadcast(intent)
+    }
+
+    @Test
+    fun touchGracePauseMethods_delegateToGestureExecutor() {
+        mockWhen(gestureExecutor.isUserTouchGraceActive(2_500L)).thenReturn(true)
+
+        executor.setTouchGracePauseEnabled(true)
+        assertTrue(executor.isUserTouchGraceActive(2_500L))
+        executor.startUserTouchWatchingIfNeeded()
+        executor.stopUserTouchWatchingIfNotHeld()
+
+        verify(gestureExecutor).setTouchGracePauseEnabled(true)
+        verify(gestureExecutor).isUserTouchGraceActive(2_500L)
+        verify(gestureExecutor).startUserTouchWatchingIfNeeded(service)
+        verify(gestureExecutor).stopUserTouchWatchingIfNotHeld()
+    }
+
+    @Test
+    fun startUserTouchWatchingIfNeeded_afterClear_isNoOp() {
+        executor.clear()
+
+        executor.startUserTouchWatchingIfNeeded()
+
+        verify(gestureExecutor, never()).startUserTouchWatchingIfNeeded(service)
+        mockWhen(gestureExecutor.isUserTouchGraceActive(2_500L)).thenReturn(false)
+        assertFalse(executor.isUserTouchGraceActive(2_500L))
     }
 }

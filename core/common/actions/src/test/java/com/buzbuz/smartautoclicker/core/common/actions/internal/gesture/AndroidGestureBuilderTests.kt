@@ -36,6 +36,7 @@ import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.GestureB
 import com.buzbuz.smartautoclicker.core.common.actions.gesture.builder.AndroidGestureBuilder
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.AndroidGestureBuilderCompat24
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.AndroidGestureBuilderCurrent
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,6 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -54,8 +56,11 @@ import kotlin.random.Random
 @Config(sdk = [Build.VERSION_CODES.Q])
 class AndroidGestureBuilderTests {
 
-    private fun newBuilder(random: Random? = null): AndroidGestureBuilder =
-        AndroidGestureBuilderCurrent(random)
+    private fun newBuilder(
+        random: Random? = null,
+        humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
+    ): AndroidGestureBuilder =
+        AndroidGestureBuilderCurrent(random, humanizerConfig)
 
     @Test
     fun createNewBuilder_currentSdk_returnsCurrent() {
@@ -132,5 +137,103 @@ class AndroidGestureBuilderTests {
         val holdStroke = chain[1].getStroke(0)
         assertEquals("Continuation should start at the randomized end of the move", moveStroke.points.last(), holdStroke.points.single())
         assertEquals(moveStroke.strokeId, holdStroke.continuedStrokeId)
+    }
+
+    @Test
+    fun humanizerDisabled_matchesDefaultLegacyBuilder() {
+        val gesture = newGesture(newFinger(0L, press(100, 200), move(350, 450, 500L), release()))
+
+        val defaultStroke = newBuilder(Random(42)).build(gesture)!!.first().single().getStroke(0)
+        val legacyStroke = newBuilder(Random(42), HumanizerConfig.LEGACY).build(gesture)!!.first().single().getStroke(0)
+
+        assertEquals(defaultStroke.duration, legacyStroke.duration)
+        assertEquals(defaultStroke.points, legacyStroke.points)
+    }
+
+    @Test
+    fun humanizerEnabled_swipe_staysWithinGaussianOffsetAndPercentDurationBounds() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 20,
+            durationJitterPercent = 15,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.08f,
+        )
+        val gesture = newGesture(newFinger(0L, press(200, 300), move(500, 600, 500L), release()))
+        val maxDurationDelta = 75L
+
+        repeat(50) { seed ->
+            val stroke = newBuilder(Random(seed), config).build(gesture)!!.first().single().getStroke(0)
+            val start = stroke.points.first()
+            val end = stroke.points.last()
+
+            assertTrue("start.x=${start.x} out of bounds", abs(start.x - 200) <= 20)
+            assertTrue("start.y=${start.y} out of bounds", abs(start.y - 300) <= 20)
+            assertTrue("end.x=${end.x} out of bounds", abs(end.x - 500) <= 20)
+            assertTrue("end.y=${end.y} out of bounds", abs(end.y - 600) <= 20)
+            assertTrue(
+                "duration=${stroke.duration} out of bounds",
+                stroke.duration in (500L - maxDurationDelta)..(500L + maxDurationDelta),
+            )
+            assertTrue("All points must be non-negative", stroke.points.all { it.x >= 0 && it.y >= 0 })
+        }
+    }
+
+    @Test
+    fun humanizerEnabled_continuedStroke_preservesExactEndpointContinuity() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 24,
+            durationJitterPercent = 20,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.1f,
+        )
+        val gesture = newGesture(
+            newFinger(0L, press(120, 220), move(320, 420, 400L), wait(200L), move(520, 300, 300L), release())
+        )
+
+        repeat(20) { seed ->
+            val chain = newBuilder(Random(seed), config).build(gesture)!!.first()
+            assertGesturesCount(2, chain)
+            val firstMove = chain[0].getStroke(0)
+            val secondMove = chain[1].getStroke(0)
+            assertEquals(firstMove.points.last(), secondMove.points.first())
+            assertEquals(firstMove.strokeId, secondMove.continuedStrokeId)
+        }
+    }
+
+    @Test
+    fun humanizerEnabled_positionOffsetAbove64_isClampedTo64() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 200,
+            durationJitterPercent = 0,
+            bezierEnabled = false,
+        )
+        val gesture = newGesture(newTapFinger(300, 300))
+
+        repeat(50) { seed ->
+            val point = newBuilder(Random(seed), config).build(gesture)!!.first().single().getStroke(0).points.single()
+            assertTrue("x=${point.x} out of ±64 clamp", abs(point.x - 300) <= 64)
+            assertTrue("y=${point.y} out of ±64 clamp", abs(point.y - 300) <= 64)
+        }
+    }
+
+    @Test
+    fun humanizerBezier_compat24Swipe_curvesMovingSegmentWithExactEndpoints() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 0,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.1f,
+        )
+        val gesture = newGesture(newFinger(0L, press(100, 200), move(400, 200, 300L), release()))
+
+        val stroke = AndroidGestureBuilderCompat24(Random(7), config).build(gesture)!!.first().single().getStroke(0)
+        assertEquals(Point(100, 200), stroke.points.first())
+        assertEquals(Point(400, 200), stroke.points.last())
+        assertTrue("Expected curved Compat24 path", stroke.points.any { it.y != 200 })
+        assertTrue("All points must be non-negative", stroke.points.all { it.x >= 0 && it.y >= 0 })
     }
 }

@@ -35,6 +35,7 @@ import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.GestureB
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.AndroidGestureBuilderCompat24
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.builder.AndroidGestureBuilderCurrent
 import com.buzbuz.smartautoclicker.core.common.actions.gesture.builder.ResolvedFingerBuilder
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedSegment
 
@@ -46,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
+import kotlin.math.abs
 import kotlin.random.Random
 
 /** Tests the placement of a finger on the gesture timeline by [ResolvedFingerBuilder]. */
@@ -53,9 +55,17 @@ import kotlin.random.Random
 @Config(sdk = [Build.VERSION_CODES.Q])
 class ResolvedFingerBuilderTests {
 
-    private fun resolve(finger: Finger, random: Random? = null, supportsWait: Boolean = true): ResolvedFinger? =
-        (if (supportsWait) AndroidGestureBuilderCurrent(random) else AndroidGestureBuilderCompat24(random))
-            .resolve(0, finger)
+    private fun resolve(
+        finger: Finger,
+        random: Random? = null,
+        supportsWait: Boolean = true,
+        humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
+    ): ResolvedFinger? =
+        (if (supportsWait) {
+            AndroidGestureBuilderCurrent(random, humanizerConfig)
+        } else {
+            AndroidGestureBuilderCompat24(random, humanizerConfig)
+        }).resolve(0, finger)
 
     private fun assertSegment(segment: ResolvedSegment, startMs: Long, endMs: Long, from: Point, to: Point = from) {
         assertEquals("Invalid segment start", startMs, segment.startMs)
@@ -205,5 +215,82 @@ class ResolvedFingerBuilderTests {
 
         val position = finger!!.segments.single().from
         assertTrue("Position should be clamped to the screen", position.x >= 0 && position.y >= 0)
+    }
+
+    @Test
+    fun humanizerEnabled_consecutiveSegments_shareExactJunction() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 20,
+            durationJitterPercent = 15,
+            bezierEnabled = true,
+        )
+        val finger = resolve(
+            newFinger(0L, press(100, 100), move(300, 100, 200L), wait(100L), move(300, 300, 400L), release()),
+            random = Random(123),
+            humanizerConfig = config,
+        )!!
+
+        assertEquals(3, finger.segments.size)
+        assertEquals(finger.segments[0].to, finger.segments[1].from)
+        assertEquals(finger.segments[1].from, finger.segments[1].to)
+        assertEquals(finger.segments[1].to, finger.segments[2].from)
+        assertEquals(finger.segments[0].endMs, finger.segments[1].startMs)
+        assertEquals(finger.segments[1].endMs, finger.segments[2].startMs)
+        assertTrue((finger.segments[0].endMs - finger.segments[0].startMs) in 170L..230L)
+        assertTrue((finger.segments[1].endMs - finger.segments[1].startMs) in 85L..115L)
+        assertTrue((finger.segments[2].endMs - finger.segments[2].startMs) in 340L..460L)
+    }
+
+    @Test
+    fun humanizerEnabled_zeroRandomU1_staysFiniteAndBounded() {
+        val zeroRandom = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+        }
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 16,
+            durationJitterPercent = 20,
+        )
+
+        val finger = resolve(
+            newFinger(0L, press(100, 100), move(200, 200, 100L), release()),
+            random = zeroRandom,
+            humanizerConfig = config,
+        )!!
+
+        val segment = finger.segments.single()
+        assertTrue(abs(segment.from.x - 100) <= 16)
+        assertTrue(abs(segment.from.y - 100) <= 16)
+        assertTrue(abs(segment.to.x - 200) <= 16)
+        assertTrue(abs(segment.to.y - 200) <= 16)
+        assertTrue((segment.endMs - segment.startMs) in 80L..120L)
+    }
+
+    @Test
+    fun humanizerEnabled_outOfRangePercentAndZeroDuration_areClamped() {
+        val config = HumanizerConfig(
+            enabled = true,
+            positionOffsetPx = 0,
+            durationJitterPercent = 150,
+        )
+
+        val zeroDuration = resolve(
+            newFinger(0L, press(10, 20), move(50, 60, 0L), release()),
+            random = Random(7),
+            humanizerConfig = config,
+        )!!.segments.single()
+        assertEquals(Point(10, 20), zeroDuration.from)
+        assertEquals(Point(50, 60), zeroDuration.to)
+        assertEquals(1L, zeroDuration.endMs - zeroDuration.startMs)
+
+        repeat(30) { seed ->
+            val seg = resolve(
+                newFinger(0L, press(10, 20), move(50, 60, 100L), release()),
+                random = Random(seed),
+                humanizerConfig = config,
+            )!!.segments.single()
+            assertTrue("duration=${seg.endMs - seg.startMs} out of 1..200", (seg.endMs - seg.startMs) in 1L..200L)
+        }
     }
 }

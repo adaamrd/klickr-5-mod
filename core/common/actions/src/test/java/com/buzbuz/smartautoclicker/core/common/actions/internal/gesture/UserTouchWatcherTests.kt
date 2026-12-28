@@ -147,6 +147,66 @@ class UserTouchWatcherTests {
         assertTrue(watcher.hasUserTouchedSince(100L))
     }
 
+    @Test
+    fun gracePause_ignoresUnknownToolType() {
+        watcher.onWatcherTouchEvent(
+            touchEvent(MotionEvent.ACTION_OUTSIDE, VIRTUAL_DEVICE_ID, MotionEvent.TOOL_TYPE_UNKNOWN, eventTimeMs = 500L)
+        )
+
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 550L, graceDurationMs = 2_500L))
+    }
+
+    @Test
+    fun gracePause_ignoresEventWhileOwnGestureInFlight() {
+        watcher.setOwnGestureInFlight(true)
+        watcher.onWatcherTouchEvent(userTouch(MotionEvent.ACTION_OUTSIDE, eventTimeMs = 500L))
+
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 550L, graceDurationMs = 2_500L))
+    }
+
+    @Test
+    fun gracePause_ignoresEventAtEndPlus80Ms_acceptsAtEndPlus81Ms() {
+        watcher.recordDispatchedGestureEnd(1_000L)
+
+        watcher.onWatcherTouchEvent(
+            userTouch(MotionEvent.ACTION_OUTSIDE, eventTimeMs = 1_000L + UserTouchWatcher.OWN_GESTURE_WINDOW_MS)
+        )
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 1_100L, graceDurationMs = 2_500L))
+
+        watcher.onWatcherTouchEvent(
+            userTouch(MotionEvent.ACTION_OUTSIDE, eventTimeMs = 1_000L + UserTouchWatcher.OWN_GESTURE_WINDOW_MS + 1L)
+        )
+        assertTrue(watcher.isGracePauseActive(nowUptimeMs = 1_100L, graceDurationMs = 2_500L))
+    }
+
+    @Test
+    fun gracePause_expiresAtExactGraceDurationMs() {
+        watcher.onWatcherTouchEvent(userTouch(MotionEvent.ACTION_OUTSIDE, eventTimeMs = 1_000L))
+
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 999L, graceDurationMs = 2_500L))
+        assertTrue(watcher.isGracePauseActive(nowUptimeMs = 1_000L, graceDurationMs = 2_500L))
+        assertTrue(watcher.isGracePauseActive(nowUptimeMs = 3_499L, graceDurationMs = 2_500L))
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 3_500L, graceDurationMs = 2_500L))
+    }
+
+    @Test
+    fun gracePause_zeroDurationOrCleared_returnsFalse() {
+        watcher.onWatcherTouchEvent(userTouch(MotionEvent.ACTION_OUTSIDE, eventTimeMs = 1_000L))
+
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 1_100L, graceDurationMs = 0L))
+        watcher.clearGracePause()
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 1_100L, graceDurationMs = 2_500L))
+    }
+
+    @Test
+    fun gracePause_clearGracePause_preservesOwnGestureCooldownWindow() {
+        watcher.recordDispatchedGestureEnd(1_000L)
+        watcher.clearGracePause()
+
+        watcher.onWatcherTouchEvent(userTouch(MotionEvent.ACTION_OUTSIDE, eventTimeMs = 1_080L))
+        assertFalse(watcher.isGracePauseActive(nowUptimeMs = 1_100L, graceDurationMs = 2_500L))
+    }
+
     private fun userTouch(action: Int, eventTimeMs: Long): MotionEvent =
         touchEvent(action, USER_DEVICE_ID, MotionEvent.TOOL_TYPE_FINGER, eventTimeMs)
 

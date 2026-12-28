@@ -83,5 +83,5 @@ fun AndroidGestureBuilder(
     random: Random?,
     humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
 ): AndroidGestureBuilder =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) AndroidGestureBuilderCurrent(random)
-    else AndroidGestureBuilderCompat24(random)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) AndroidGestureBuilderCurrent(random, humanizerConfig)
+    else AndroidGestureBuilderCompat24(random, humanizerConfig)

@@ -159,6 +159,22 @@ internal class AndroidActionExecutorImpl @Inject constructor(
         notificationRequestExecutor.postNotification(notificationRequest)
     }
 
+    override fun setTouchGracePauseEnabled(enabled: Boolean) {
+        gestureExecutor.setTouchGracePauseEnabled(enabled)
+    }
+
+    override fun isUserTouchGraceActive(graceDurationMs: Long): Boolean =
+        gestureExecutor.isUserTouchGraceActive(graceDurationMs)
+
+    override fun startUserTouchWatchingIfNeeded() {
+        val service = accessibilityService ?: return
+        gestureExecutor.startUserTouchWatchingIfNeeded(service)
+    }
+
+    override fun stopUserTouchWatchingIfNotHeld() {
+        gestureExecutor.stopUserTouchWatchingIfNotHeld()
+    }
+
     override fun dump(writer: PrintWriter, prefix: CharSequence) {
         gestureExecutor.dump(writer, prefix)
     }

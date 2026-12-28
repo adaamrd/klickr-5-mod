@@ -17,6 +17,7 @@
 package com.buzbuz.smartautoclicker.core.common.actions.utils
 
 import com.buzbuz.smartautoclicker.core.base.extensions.nextLongInOffset
+import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.randomizedDurationByPercent
 import com.buzbuz.smartautoclicker.core.common.actions.internal.utils.RANDOMIZATION_DURATION_MAX_OFFSET_MS
 import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 
@@ -30,5 +31,15 @@ import kotlin.random.Random
 fun Long.getPauseDurationMs(
     random: Random?,
     humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
-): Long =
-    random?.nextLongInOffset(this, RANDOMIZATION_DURATION_MAX_OFFSET_MS) ?: this
+): Long {
+    if (random == null) return this
+    if (!humanizerConfig.enabled) {
+        return random.nextLongInOffset(this, RANDOMIZATION_DURATION_MAX_OFFSET_MS)
+    }
+
+    return random.randomizedDurationByPercent(
+        durationMs = this,
+        jitterPercent = humanizerConfig.pauseJitterPercent,
+        minDurationMs = 0L,
+    )
+}

@@ -55,6 +55,9 @@ internal class GestureExecutor @Inject constructor(
     private var cancelledGestures: Long = 0L
     private var errorGestures: Long = 0L
 
+    @Volatile
+    private var touchGracePauseEnabled: Boolean = false
+
     /**
      * The system keeps each dispatched gesture and its callback until it sends back its result, which a dispatch
      * failing with an exception never gets. Tracked to identify OOM causes.
@@ -67,6 +70,8 @@ internal class GestureExecutor @Inject constructor(
     fun clear(service: AccessibilityService?) {
         heldPointerManager.releaseHeldPointerNow(service)
         userTouchWatcher.stop()
+        userTouchWatcher.setOwnGestureInFlight(false)
+        userTouchWatcher.clearGracePause()
         completedGestures = 0L
         cancelledGestures = 0L
         errorGestures = 0L
@@ -76,6 +81,29 @@ internal class GestureExecutor @Inject constructor(
     }
 
     fun getHeldPointer(): HeldPointer? = heldPointerManager.heldPointer
+
+    fun setTouchGracePauseEnabled(enabled: Boolean) {
+        touchGracePauseEnabled = enabled
+        if (!enabled) {
+            userTouchWatcher.clearGracePause()
+            if (heldPointerManager.heldPointer == null) userTouchWatcher.stop()
+        }
+    }
+
+    fun startUserTouchWatchingIfNeeded(service: AccessibilityService) {
+        if (touchGracePauseEnabled || heldPointerManager.heldPointer != null) {
+            userTouchWatcher.start(service)
+        }
+    }
+
+    fun stopUserTouchWatchingIfNotHeld() {
+        if (!touchGracePauseEnabled && heldPointerManager.heldPointer == null) {
+            userTouchWatcher.stop()
+        }
+    }
+
+    fun isUserTouchGraceActive(graceDurationMs: Long): Boolean =
+        touchGracePauseEnabled && userTouchWatcher.isGracePauseActive(SystemClock.uptimeMillis(), graceDurationMs)
 
     /**
      * Dispatch a gesture built by an [com.buzbuz.smartautoclicker.core.common.actions.gesture.builder.AndroidGestureBuilder],
@@ -89,18 +117,18 @@ internal class GestureExecutor @Inject constructor(
      */
     suspend fun dispatchBuiltGesture(service: AccessibilityService, gesture: BuiltGesture): Boolean {
         val dispatchStartMs = SystemClock.uptimeMillis()
-        if (gesture.heldPointer != null) userTouchWatcher.start(service)
+        if (gesture.heldPointer != null || touchGracePauseEnabled) userTouchWatcher.start(service)
 
         for (chain in gesture.chains) {
             if (!dispatchGestures(service, chain)) {
                 heldPointerManager.onHeldPointerCancelled()
-                userTouchWatcher.stop()
+                if (!touchGracePauseEnabled) userTouchWatcher.stop()
                 return false
             }
         }
 
         heldPointerManager.onHeldPointerContinuationChanged(gesture.heldPointer, dispatchStartMs)
-        if (heldPointerManager.heldPointer == null) userTouchWatcher.stop()
+        if (heldPointerManager.heldPointer == null && !touchGracePauseEnabled) userTouchWatcher.stop()
         return true
     }
 
@@ -130,7 +158,7 @@ internal class GestureExecutor @Inject constructor(
 
     /** Lift the pointer left down on the screen, if any, and wait for the system to have done it. */
     suspend fun releaseHeldPointer(service: AccessibilityService?): Boolean {
-        userTouchWatcher.stop()
+        if (!touchGracePauseEnabled) userTouchWatcher.stop()
 
         return heldPointerManager.releaseHeldPointer { release ->
             if (service == null) {
@@ -155,55 +183,62 @@ internal class GestureExecutor @Inject constructor(
     private suspend fun dispatchGestures(service: AccessibilityService, gestures: List<GestureDescription>): Boolean {
         if (gestures.isEmpty()) return true
 
-        val results = List(gestures.size) { CompletableDeferred<Boolean>() }
-        var dispatchFailed = false
+        userTouchWatcher.setOwnGestureInFlight(true)
+        try {
+            val results = List(gestures.size) { CompletableDeferred<Boolean>() }
+            var dispatchFailed = false
 
-        gestures.forEachIndexed { index, gesture ->
-            if (dispatchFailed) {
-                // The chain is broken, the remaining gestures would continue pointers that are no longer down.
-                results[index].complete(false)
-                return@forEachIndexed
+            gestures.forEachIndexed { index, gesture ->
+                if (dispatchFailed) {
+                    // The chain is broken, the remaining gestures would continue pointers that are no longer down.
+                    results[index].complete(false)
+                    return@forEachIndexed
+                }
+
+                try {
+                    unansweredGestures.incrementAndGet()
+                    val isDispatched = service.dispatchGesture(
+                        /* gesture = */ gesture,
+                        /* callback = */ results[index].toGestureResultCallback { unansweredGestures.decrementAndGet() },
+                        /* handler = */ null,
+                    )
+                    // Without a connection, the system returns before keeping the callback.
+                    if (!isDispatched) unansweredGestures.decrementAndGet()
+                } catch (rEx: RuntimeException) {
+                    Log.w(TAG, "System is not responsive, the user might be spamming gesture too quickly", rEx)
+                    dispatchExceptions++
+                    lastDispatchException = rEx.toCrashKeyValue()
+                    dispatchFailed = true
+                    results[index].complete(false)
+                }
             }
 
-            try {
-                unansweredGestures.incrementAndGet()
-                val isDispatched = service.dispatchGesture(
-                    /* gesture = */ gesture,
-                    /* callback = */ results[index].toGestureResultCallback { unansweredGestures.decrementAndGet() },
-                    /* handler = */ null,
-                )
-                // Without a connection, the system returns before keeping the callback.
-                if (!isDispatched) unansweredGestures.decrementAndGet()
-            } catch (rEx: RuntimeException) {
-                Log.w(TAG, "System is not responsive, the user might be spamming gesture too quickly", rEx)
-                dispatchExceptions++
-                lastDispatchException = rEx.toCrashKeyValue()
-                dispatchFailed = true
-                results[index].complete(false)
+            val allCompleted = withTimeoutOrNull(gestures.timeoutDurationMs().milliseconds) {
+                results.map { result -> result.await() }.all { completed -> completed }
             }
-        }
 
-        val allCompleted = withTimeoutOrNull(gestures.timeoutDurationMs().milliseconds) {
-            results.map { result -> result.await() }.all { completed -> completed }
-        }
+            if (allCompleted == null) {
+                Log.w(TAG, "Gesture error, timeout or system error occurred.")
+                errorGestures++
+                updateCrashKeys()
+                return false
+            }
 
-        if (allCompleted == null) {
-            Log.w(TAG, "Gesture error, timeout or system error occurred.")
-            errorGestures++
-            updateCrashKeys()
-            return false
-        }
+            if (!allCompleted) {
+                Log.w(TAG, "Gesture has been cancelled.")
+                cancelledGestures++
+                updateCrashKeys()
+                return false
+            }
 
-        if (!allCompleted) {
-            Log.w(TAG, "Gesture has been cancelled.")
-            cancelledGestures++
-            updateCrashKeys()
-            return false
+            completedGestures++
+            if (completedGestures % CRASH_KEYS_COMPLETED_GESTURES_INTERVAL == 0L) updateCrashKeys()
+            return true
+        } finally {
+            // Record the end timestamp before clearing in-flight so no echo event can slip between both flags.
+            userTouchWatcher.recordDispatchedGestureEnd(SystemClock.uptimeMillis())
+            userTouchWatcher.setOwnGestureInFlight(false)
         }
-
-        completedGestures++
-        if (completedGestures % CRASH_KEYS_COMPLETED_GESTURES_INTERVAL == 0L) updateCrashKeys()
-        return true
     }
 
     private fun updateCrashKeys() {

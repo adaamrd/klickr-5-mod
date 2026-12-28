@@ -23,6 +23,7 @@ import com.buzbuz.smartautoclicker.core.common.actions.gesture.builder.ResolvedF
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.randomizedDurationMs
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.randomizedPosition
 import com.buzbuz.smartautoclicker.core.common.actions.model.FIRST_FINGER_INDEX
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedSegment
 
@@ -36,12 +37,14 @@ import kotlin.random.Random
  * @param startTimeMs the delay between the start of the gesture and the press of this finger.
  * @param random the source for the randomization of positions and durations, or null for exact values.
  * @param supportsStrokeContinuation true when the Android version allows a finger to be kept down between two strokes.
+ * @param humanizerConfig optional humanization parameters applied when enabled; defaults to [HumanizerConfig.LEGACY].
  */
 internal class ResolvedFingerBuilderImpl(
     private val index: Int,
     startTimeMs: Long,
     private val random: Random?,
     private val supportsStrokeContinuation: Boolean,
+    private val humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
 ) : ResolvedFingerBuilder {
 
     private val segments = mutableListOf<ResolvedSegment>()
@@ -57,19 +60,19 @@ internal class ResolvedFingerBuilderImpl(
             return@apply
         }
 
-        val pressPosition = random.randomizedPosition(position)
+        val pressPosition = random.randomizedPosition(position, humanizerConfig)
         currentPosition = pressPosition
         if (holdMs <= 0L) return@apply
 
-        val resolvedDurationMs = random.randomizedDurationMs(holdMs)
+        val resolvedDurationMs = random.randomizedDurationMs(holdMs, humanizerConfig)
         segments.add(ResolvedSegment(currentTimeMs, currentTimeMs + resolvedDurationMs, pressPosition, pressPosition))
         currentTimeMs += resolvedDurationMs
     }
 
     override fun move(position: Point, durationMs: Long): ResolvedFingerBuilder = apply {
         val from = currentPositionOrInvalidate() ?: return@apply
-        val to = random.randomizedPosition(position)
-        val resolvedDurationMs = random.randomizedDurationMs(durationMs)
+        val to = random.randomizedPosition(position, humanizerConfig)
+        val resolvedDurationMs = random.randomizedDurationMs(durationMs, humanizerConfig)
 
         segments.add(ResolvedSegment(currentTimeMs, currentTimeMs + resolvedDurationMs, from, to))
         currentTimeMs += resolvedDurationMs
@@ -83,7 +86,7 @@ internal class ResolvedFingerBuilderImpl(
             return@apply
         }
 
-        val resolvedDurationMs = random.randomizedDurationMs(durationMs)
+        val resolvedDurationMs = random.randomizedDurationMs(durationMs, humanizerConfig)
 
         segments.add(ResolvedSegment(currentTimeMs, currentTimeMs + resolvedDurationMs, position, position))
         currentTimeMs += resolvedDurationMs

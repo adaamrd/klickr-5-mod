@@ -56,6 +56,15 @@ internal class UserTouchWatcher @Inject constructor() {
     @Volatile
     private var lastUserTouchDownTimeMs: Long = NO_TOUCH_TIME
 
+    @Volatile
+    private var lastDispatchedGestureEndUptimeMs: Long = NO_TOUCH_TIME
+
+    @Volatile
+    private var ownGestureInFlight: Boolean = false
+
+    @Volatile
+    private var lastGraceUserTouchUptimeMs: Long = NO_TOUCH_TIME
+
     private var windowManager: WindowManager? = null
     private var watcherView: View? = null
 
@@ -97,19 +106,60 @@ internal class UserTouchWatcher @Inject constructor() {
     fun hasUserTouchedSince(timeMs: Long): Boolean =
         lastUserTouchDownTimeMs >= timeMs
 
+    /** Marks whether a gesture injected by this service is currently in flight. */
+    fun setOwnGestureInFlight(inFlight: Boolean) {
+        ownGestureInFlight = inFlight
+    }
+
+    /** Records the uptime timestamp when an injected gesture dispatch finished. */
+    fun recordDispatchedGestureEnd(uptimeMs: Long) {
+        if (uptimeMs >= 0L) lastDispatchedGestureEndUptimeMs = uptimeMs
+    }
+
+    /**
+     * @return true iff a genuine user touch outside the own-gesture window occurred within [graceDurationMs].
+     */
+    fun isGracePauseActive(nowUptimeMs: Long, graceDurationMs: Long): Boolean {
+        val lastTouchMs = lastGraceUserTouchUptimeMs
+        return graceDurationMs > 0L &&
+            lastTouchMs != NO_TOUCH_TIME &&
+            nowUptimeMs >= lastTouchMs &&
+            (nowUptimeMs - lastTouchMs) < graceDurationMs
+    }
+
+    /** Clears any active grace pause timestamp without discarding the own-gesture cooldown window. */
+    fun clearGracePause() {
+        lastGraceUserTouchUptimeMs = NO_TOUCH_TIME
+    }
+
     @VisibleForTesting
     internal fun onWatcherTouchEvent(event: MotionEvent) {
         if (!event.isFromUser()) return
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN,
-            MotionEvent.ACTION_OUTSIDE -> lastUserTouchDownTimeMs = event.eventTime
+            MotionEvent.ACTION_OUTSIDE -> {
+                lastUserTouchDownTimeMs = event.eventTime
+                if (isOutsideOwnGestureWindow(event.eventTime)) {
+                    lastGraceUserTouchUptimeMs = event.eventTime
+                }
+            }
         }
+    }
+
+    private fun isOutsideOwnGestureWindow(eventTimeMs: Long): Boolean {
+        if (ownGestureInFlight) return false
+        val lastOwnEndMs = lastDispatchedGestureEndUptimeMs
+        return lastOwnEndMs == NO_TOUCH_TIME || eventTimeMs > lastOwnEndMs + OWN_GESTURE_WINDOW_MS
     }
 
     private fun runOnMainThread(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block()
         else mainHandler.post(block)
+    }
+
+    companion object {
+        const val OWN_GESTURE_WINDOW_MS = 80L
     }
 }
 

@@ -25,9 +25,10 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.buildStroke
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.continueWith
+import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.curvedOrLine
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.hold
-import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.line
 import com.buzbuz.smartautoclicker.core.common.actions.internal.model.HELD_POINTER_FINGER_INDEX
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 
 import kotlin.random.Random
@@ -47,7 +48,8 @@ import kotlin.random.Random
 @RequiresApi(Build.VERSION_CODES.O)
 internal class AndroidGestureBuilderCurrent(
     random: Random?,
-) : AndroidGestureBuilderImpl(random) {
+    humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
+) : AndroidGestureBuilderImpl(random, humanizerConfig) {
 
     override val supportsStrokeContinuation: Boolean = true
 
@@ -139,8 +141,11 @@ internal class AndroidGestureBuilderCurrent(
                 val sliceFinger = sliceFingers[sliceFingerIndex]
 
                 strokePath.reset()
-                if (sliceFinger.isMoving) strokePath.line(sliceFinger.from, sliceFinger.to)
-                else strokePath.hold(sliceFinger.from)
+                if (sliceFinger.isMoving) {
+                    strokePath.curvedOrLine(sliceFinger.from, sliceFinger.to, humanizerConfig, random)
+                } else {
+                    strokePath.hold(sliceFinger.from)
+                }
 
                 // A finger pressing down while others are already held can't be part of the first step of the slice,
                 // the system would then refuse the whole continuation. Delay its press by one millisecond.

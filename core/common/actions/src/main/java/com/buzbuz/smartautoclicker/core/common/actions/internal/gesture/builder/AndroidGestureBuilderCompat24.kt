@@ -20,8 +20,9 @@ import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.graphics.Path
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.buildStroke
-import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.lineTo
+import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.curvedOrLineTo
 import com.buzbuz.smartautoclicker.core.common.actions.internal.gesture.ktx.moveTo
+import com.buzbuz.smartautoclicker.core.common.actions.model.HumanizerConfig
 import com.buzbuz.smartautoclicker.core.common.actions.model.ResolvedFinger
 
 import kotlin.random.Random
@@ -36,7 +37,8 @@ import kotlin.random.Random
  */
 internal class AndroidGestureBuilderCompat24(
     random: Random?,
-) : AndroidGestureBuilderImpl(random) {
+    humanizerConfig: HumanizerConfig = HumanizerConfig.LEGACY,
+) : AndroidGestureBuilderImpl(random, humanizerConfig) {
 
     override val supportsStrokeContinuation: Boolean = false
 
@@ -54,7 +56,9 @@ internal class AndroidGestureBuilderCompat24(
             strokePath.reset()
             strokePath.moveTo(finger.segments.first().from)
             finger.segments.forEach { segment ->
-                if (segment.from != segment.to) strokePath.lineTo(segment.to)
+                if (segment.from != segment.to) {
+                    strokePath.curvedOrLineTo(segment.from, segment.to, humanizerConfig, random)
+                }
             }
 
             builder.addStroke(

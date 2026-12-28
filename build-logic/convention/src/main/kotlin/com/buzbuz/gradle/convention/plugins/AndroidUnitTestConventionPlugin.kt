@@ -24,6 +24,7 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.dependencies
+import org.gradle.kotlin.dsl.exclude
 import org.gradle.kotlin.dsl.withType
 
 class AndroidUnitTestConventionPlugin : Plugin<Project> {
@@ -39,6 +40,11 @@ class AndroidUnitTestConventionPlugin : Plugin<Project> {
 
         tasks.withType<Test>().configureEach {
             failOnNoDiscoveredTests.set(false)
+        }
+
+        // Prevent Android-only libconscrypt_jni.so from shadowing Robolectric's desktop conscrypt-openjdk-uber on JVM tests.
+        configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+            exclude(group = "org.conscrypt", module = "conscrypt-android")
         }
 
         dependencies {

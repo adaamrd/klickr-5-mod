@@ -70,7 +70,7 @@ class ServicePermissionsUseCase @Inject constructor(
             ServicePermission.OVERLAY -> PermissionOverlay()
             ServicePermission.ACCESSIBILITY_SERVICE -> PermissionAccessibilityService(
                 componentName = appComponentsProvider.klickrServiceComponentName,
-                isServiceRunning = serviceConnection::isServiceStarted,
+                isServiceRunning = { serviceConnection.isServiceStarted() },
             )
             ServicePermission.NOTIFICATION -> PermissionPostNotification(optional = true)
         }

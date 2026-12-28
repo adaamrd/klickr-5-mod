@@ -62,6 +62,9 @@ data class PermissionAccessibilityService(
             false
         }
     }
+
+    override fun toString(): String =
+        "PermissionAccessibilityService(componentName=${componentName.flattenToShortString()}, optional=$optional)"
 }
 
 /** Intent extra bundle key for the Android settings app. */

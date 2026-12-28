@@ -129,17 +129,17 @@ internal fun EventsPage(
         isTwoPanes = isTwoPanes,
         actions = actions,
         moveActions = EventsMoveActions(
-            onMoveStart = viewModel::startEventsMove,
-            onEventToggled = viewModel::toggleEventMoveSelection,
+            onMoveStart = { viewModel.startEventsMove() },
+            onEventToggled = { viewModel.toggleEventMoveSelection(it) },
             onMoveConfirmed = {
                 val state = viewModel.uiState.value
                 val group = state?.selectedGroup?.group
                 val selection = state?.eventsMoveSelection
                 if (group != null && !selection.isNullOrEmpty()) {
-                    actions.onEventsMoveConfirmed(group, selection, viewModel::stopEventsMove)
+                    actions.onEventsMoveConfirmed(group, selection) { viewModel.stopEventsMove() }
                 }
             },
-            onMoveDiscarded = viewModel::stopEventsMove,
+            onMoveDiscarded = { viewModel.stopEventsMove() },
         ),
         onGroupSelected = viewModel::selectGroup,
         onGroupsReordered = viewModel::updateGroupsPriority,

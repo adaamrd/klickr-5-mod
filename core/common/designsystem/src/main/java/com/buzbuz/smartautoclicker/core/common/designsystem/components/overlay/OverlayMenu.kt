@@ -20,10 +20,12 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -69,6 +71,19 @@ fun OverlayMenuButtonColumn(
     Column(
         modifier = modifier.padding(KlickrTheme.spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
+}
+
+/** Horizontal list of [OverlayMenuButton], to be placed in an [OverlayMenuSurface]. */
+@Composable
+fun OverlayMenuButtonRow(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier.padding(KlickrTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }
@@ -120,7 +135,10 @@ private const val ALPHA_DISABLED = 0.4f
 @Composable
 private fun OverlayMenuPreview() {
     KlickrTheme(dynamicColor = false) {
-        Row(modifier = Modifier.padding(KlickrTheme.spacing.l)) {
+        Column(
+            modifier = Modifier.padding(KlickrTheme.spacing.l),
+            verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.m),
+        ) {
             OverlayMenuSurface {
                 OverlayMenuButtonColumn {
                     OverlayMenuButton(icon = R.drawable.ds_ic_add, contentDescription = "Add", onClick = {})
@@ -136,6 +154,13 @@ private fun OverlayMenuPreview() {
                         onClick = {},
                         enabled = false,
                     )
+                    OverlayMenuButton(icon = R.drawable.ds_ic_finger, contentDescription = "Drag handle")
+                }
+            }
+            OverlayMenuSurface {
+                OverlayMenuButtonRow {
+                    OverlayMenuButton(icon = R.drawable.ds_ic_add, contentDescription = "Add", onClick = {})
+                    OverlayMenuButton(icon = R.drawable.ds_ic_clear, contentDescription = "Disabled", onClick = {}, enabled = false)
                     OverlayMenuButton(icon = R.drawable.ds_ic_finger, contentDescription = "Drag handle")
                 }
             }

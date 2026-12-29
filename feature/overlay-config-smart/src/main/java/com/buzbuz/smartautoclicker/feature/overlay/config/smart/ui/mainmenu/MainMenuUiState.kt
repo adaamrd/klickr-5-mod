@@ -22,11 +22,17 @@ package com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu
  * @param isDetecting true if the detection is running, false if not.
  * @param isPlayButtonEnabled true if the play/pause button can be clicked.
  * @param isProjectionErrorVisible true if the media projection is not started and the error badge should be shown.
- * @param isDebugPanelVisible true if the live debugging panel should be displayed next to the menu items.
+ * @param isDebugPanelVisible true if the live debugging panel should be displayed in the touch-through screen overlay.
+ * @param isMenuCollapsed true when the floating menu is collapsed to the compact translucent Mini-HUD capsule.
+ * @param miniHudCounterText formatted pinned counter text for the Mini-HUD, or null when unavailable.
+ * @param currentFps rounded detection cadence in frames per second for the Mini-HUD.
  */
 data class MainMenuUiState(
     val isDetecting: Boolean,
     val isPlayButtonEnabled: Boolean,
     val isProjectionErrorVisible: Boolean,
     val isDebugPanelVisible: Boolean,
+    val isMenuCollapsed: Boolean = false,
+    val miniHudCounterText: String? = null,
+    val currentFps: Int = 0,
 )

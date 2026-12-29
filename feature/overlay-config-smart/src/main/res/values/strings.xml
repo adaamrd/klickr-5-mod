@@ -742,6 +742,13 @@
     <string name="content_desc_actions_count">The number of actions in this event</string>
     <string name="content_desc_open_event_list">Open the event list</string>
     <string name="content_desc_toggle_coordinate_sign" translatable="false">Toggle coordinate sign</string>
+    <string name="content_desc_quick_diagnostics" translatable="false">Quick diagnostics</string>
+    <string name="content_desc_collapse_menu" translatable="false">Collapse menu to mini HUD</string>
+    <string name="content_desc_expand_menu" translatable="false">Expand menu</string>
+    <string name="content_desc_mini_hud" translatable="false">Mini HUD. Tap to play or pause, long-press to expand.</string>
+    <string name="content_desc_mini_hud_toggle" translatable="false">Play or pause detection</string>
+    <string name="content_desc_move_mini_hud" translatable="false">Move mini HUD</string>
+    <string name="mini_hud_fps_format" translatable="false">%1$d FPS</string>
 
 
     <!-- Condition expression -->

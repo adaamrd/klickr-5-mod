@@ -26,6 +26,7 @@ import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.UserBillingS
 import com.buzbuz.smartautoclicker.core.common.tutorial.domain.TutorialRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
+import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.smart.debugging.domain.DebuggingRepository
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.domain.EditionRepository
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.navigation.SmartConfigNavigatorImpl
@@ -47,6 +48,11 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +70,11 @@ class MainMenuModelTest {
 
     private val userBillingState = MutableStateFlow(UserBillingState.AD_REQUESTED)
     private val paywallFinished = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val isLiveDebugging = MutableStateFlow(false)
+    private val isMenuCollapsed = MutableStateFlow(false)
+    private val miniHudPinnedCounterName = MutableStateFlow("")
+    private val currentFps = MutableStateFlow(0f)
+    private val activeCounters = MutableStateFlow<Map<String, Double>>(emptyMap())
 
     private val mockContext: Context = mockk()
     private val mockRevenueNavigator: RevenueNavigator = mockk(relaxed = true)
@@ -75,6 +86,8 @@ class MainMenuModelTest {
         every { scenarioId } returns MutableStateFlow(null)
         every { detectionState } returns flowOf(DetectionState.RECORDING)
         every { canStartDetection } returns flowOf(true)
+        every { currentFps } returns this@MainMenuModelTest.currentFps
+        every { activeCounters } returns this@MainMenuModelTest.activeCounters
     }
     private val mockEditionRepository: EditionRepository = mockk(relaxed = true) {
         every { isEditionSynchronized } returns flowOf(true)
@@ -84,7 +97,11 @@ class MainMenuModelTest {
         every { isTutorialStarted() } returns false
     }
     private val mockDebuggingRepository: DebuggingRepository = mockk(relaxed = true) {
-        every { isLiveDebugging } returns flowOf(false)
+        every { isLiveDebugging } returns this@MainMenuModelTest.isLiveDebugging
+    }
+    private val mockSettingsRepository: SettingsRepository = mockk(relaxed = true) {
+        every { isMenuCollapsedFlow } returns this@MainMenuModelTest.isMenuCollapsed
+        every { miniHudPinnedCounterNameFlow } returns this@MainMenuModelTest.miniHudPinnedCounterName
     }
     private val mockSmartConfigNavigator: SmartConfigNavigatorImpl = mockk {
         every { overMainMenuClosed } returns MutableSharedFlow()
@@ -105,6 +122,7 @@ class MainMenuModelTest {
             NoTrialRevenueRepository(mockRevenueRepository),
             mockk(relaxed = true),
             mockDebuggingRepository,
+            mockSettingsRepository,
             mockk(relaxed = true),
             mockSmartConfigNavigator,
         )
@@ -150,6 +168,93 @@ class MainMenuModelTest {
 
         verify(exactly = 0) { mockRevenueNavigator.startPaywallActivity(any()) }
         coVerify(exactly = 1) { mockSmartProcessingRepository.startDetection(mockContext, false, false, null) }
+    }
+
+    @Test
+    fun toggleMenuCollapsed_delegatesToSettingsRepository() {
+        viewModel.toggleMenuCollapsed()
+
+        verify(exactly = 1) { mockSettingsRepository.toggleMenuCollapsed() }
+    }
+
+    @Test
+    fun expandMenu_setsMenuCollapsedFalse() {
+        viewModel.expandMenu()
+
+        verify(exactly = 1) { mockSettingsRepository.setMenuCollapsed(false) }
+    }
+
+    @Test
+    fun uiState_reflectsMenuCollapsedAndDebugPanelVisible() {
+        val initial = viewModel.uiState.value
+        assertNotNull(initial)
+        assertFalse(initial!!.isMenuCollapsed)
+        assertFalse(initial.isDebugPanelVisible)
+
+        isMenuCollapsed.value = true
+        isLiveDebugging.value = true
+
+        val updated = viewModel.uiState.value
+        assertNotNull(updated)
+        assertTrue(updated!!.isMenuCollapsed)
+        assertTrue(updated.isDebugPanelVisible)
+    }
+
+    @Test
+    fun uiState_miniHudCounterText_usesExplicitPinnedCounterName() {
+        activeCounters.value = linkedMapOf("matches" to 5.0, "coins" to 142.0)
+        miniHudPinnedCounterName.value = "  coins  "
+
+        assertEquals("coins: 142", viewModel.uiState.value?.miniHudCounterText)
+    }
+
+    @Test
+    fun uiState_miniHudCounterText_omitsWhenExplicitPinnedCounterMissing() {
+        activeCounters.value = linkedMapOf("matches" to 5.0)
+        miniHudPinnedCounterName.value = "coins"
+
+        assertNull(viewModel.uiState.value?.miniHudCounterText)
+    }
+
+    @Test
+    fun uiState_miniHudCounterText_fallsBackToFirstEntryWhenPinBlank() {
+        activeCounters.value = linkedMapOf("matches" to 5.0, "coins" to 142.0)
+        miniHudPinnedCounterName.value = "   "
+
+        assertEquals("matches: 5", viewModel.uiState.value?.miniHudCounterText)
+    }
+
+    @Test
+    fun uiState_miniHudCounterText_isNullWhenCountersEmpty() {
+        activeCounters.value = emptyMap()
+        miniHudPinnedCounterName.value = ""
+
+        assertNull(viewModel.uiState.value?.miniHudCounterText)
+    }
+
+    @Test
+    fun formatMiniHudCounterText_trimsDecimalZerosAndHandlesZero() {
+        assertEquals("score: 12.5", formatMiniHudCounterText(mapOf("score" to 12.50), "score"))
+        assertEquals("zero: 0", formatMiniHudCounterText(mapOf("zero" to -0.0), "zero"))
+        assertEquals("big: 100000", formatMiniHudCounterText(mapOf("big" to 100000.0), "big"))
+    }
+
+    @Test
+    fun uiState_currentFps_roundsAndClampsInvalidValues() {
+        currentFps.value = 14.6f
+        assertEquals(15, viewModel.uiState.value?.currentFps)
+
+        currentFps.value = 14.4f
+        assertEquals(14, viewModel.uiState.value?.currentFps)
+
+        currentFps.value = -3.2f
+        assertEquals(0, viewModel.uiState.value?.currentFps)
+
+        currentFps.value = Float.NaN
+        assertEquals(0, viewModel.uiState.value?.currentFps)
+
+        currentFps.value = Float.POSITIVE_INFINITY
+        assertEquals(0, viewModel.uiState.value?.currentFps)
     }
 
     /** MockK can't stub [IRevenueRepository.consumeTrial] because it returns a value class. */

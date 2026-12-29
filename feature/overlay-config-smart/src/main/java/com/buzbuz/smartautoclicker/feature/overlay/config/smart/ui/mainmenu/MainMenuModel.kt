@@ -31,6 +31,7 @@ import com.buzbuz.smartautoclicker.core.common.tutorial.domain.TutorialRepositor
 import com.buzbuz.smartautoclicker.core.common.tutorial.domain.model.Tip
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
+import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.smart.debugging.domain.DebuggingRepository
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.domain.EditionRepository
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.domain.usecase.alphabet.AreRequiredAlphabetModelsInstalledUseCase
@@ -54,7 +55,9 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import java.math.BigDecimal
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 /** View model for the [MainMenu]. */
 @OverlayViewModel
@@ -65,6 +68,7 @@ internal class MainMenuModel @Inject constructor(
     private val revenueRepository: IRevenueRepository,
     private val overlayWindowsController: OverlayWindowsController,
     private val debuggingRepository: DebuggingRepository,
+    private val settingsRepository: SettingsRepository,
     areRequiredAlphabetModelsInstalledUseCase: AreRequiredAlphabetModelsInstalledUseCase,
     smartConfigNavigator: SmartConfigNavigatorImpl,
 ) : ViewModel() {
@@ -117,18 +121,35 @@ internal class MainMenuModel @Inject constructor(
         (canStartDetection || !isProjectionStarted) && isSynchronized
     }
 
+    private val miniHudState: Flow<MiniHudState> = combine(
+        settingsRepository.isMenuCollapsedFlow,
+        settingsRepository.miniHudPinnedCounterNameFlow,
+        smartProcessingRepository.activeCounters,
+        smartProcessingRepository.currentFps,
+    ) { isMenuCollapsed, pinnedCounterName, activeCounters, currentFps ->
+        MiniHudState(
+            isMenuCollapsed = isMenuCollapsed,
+            counterText = formatMiniHudCounterText(activeCounters, pinnedCounterName),
+            currentFps = formatFpsInt(currentFps),
+        )
+    }
+
     /** The state of the menu. Null until all values are known. */
     val uiState: StateFlow<MainMenuUiState?> = combine(
         isDetecting,
         isStartButtonEnabled,
         isMediaProjectionStarted,
         debuggingRepository.isLiveDebugging,
-    ) { isDetecting, isStartEnabled, isProjectionStarted, isLiveDebugging ->
+        miniHudState,
+    ) { isDetecting, isStartEnabled, isProjectionStarted, isLiveDebugging, hudState ->
         MainMenuUiState(
             isDetecting = isDetecting,
             isPlayButtonEnabled = isStartEnabled,
             isProjectionErrorVisible = !isProjectionStarted,
             isDebugPanelVisible = isLiveDebugging,
+            isMenuCollapsed = hudState.isMenuCollapsed,
+            miniHudCounterText = hudState.counterText,
+            currentFps = hudState.currentFps,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -162,6 +183,16 @@ internal class MainMenuModel @Inject constructor(
 
         smartProcessingRepository.stopDetection()
         return true
+    }
+
+    /** Toggle between the expanded menu pill and the compact translucent Mini-HUD. */
+    fun toggleMenuCollapsed() {
+        settingsRepository.toggleMenuCollapsed()
+    }
+
+    /** Expand the floating menu pill from the collapsed Mini-HUD state. */
+    fun expandMenu() {
+        settingsRepository.setMenuCollapsed(false)
     }
 
     private fun shouldStartPaywall(): Boolean =
@@ -234,6 +265,37 @@ internal class MainMenuModel @Inject constructor(
 
     private fun UserBillingState.isAdRequested(): Boolean =
         this == UserBillingState.AD_REQUESTED
+}
+
+private data class MiniHudState(
+    val isMenuCollapsed: Boolean,
+    val counterText: String?,
+    val currentFps: Int,
+)
+
+internal fun formatMiniHudCounterText(
+    activeCounters: Map<String, Double>,
+    pinnedCounterName: String,
+): String? {
+    if (activeCounters.isEmpty()) return null
+
+    val trimmedPin = pinnedCounterName.trim()
+    val entry = if (trimmedPin.isNotEmpty()) {
+        val value = activeCounters[trimmedPin] ?: return null
+        trimmedPin to value
+    } else {
+        activeCounters.entries.firstOrNull()?.let { it.key to it.value } ?: return null
+    }
+    return "${entry.first}: ${formatCounterValue(entry.second)}"
+}
+
+internal fun formatFpsInt(fps: Float): Int =
+    if (fps.isFinite() && fps > 0f) fps.roundToInt() else 0
+
+private fun formatCounterValue(value: Double): String {
+    if (value == 0.0) return "0"
+    if (!value.isFinite()) return value.toString()
+    return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 }
 
 private const val TAG = "MainMenuViewModel"

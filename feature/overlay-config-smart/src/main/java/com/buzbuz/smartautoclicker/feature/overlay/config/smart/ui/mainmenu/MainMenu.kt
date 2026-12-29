@@ -17,9 +17,18 @@
 package com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu
 
 import android.content.Context
+import android.content.res.Configuration
 import android.view.KeyEvent
+import android.view.MotionEvent
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -29,25 +38,57 @@ import androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -60,14 +101,17 @@ import com.buzbuz.smartautoclicker.core.base.isStopScenarioKey
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.badges.ErrorBadge
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.overlay.OverlayMenuButton
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.overlay.OverlayMenuButtonColumn
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.overlay.OverlayMenuButtonRow
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.overlay.OverlayMenuSurface
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ComponentPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
+import com.buzbuz.smartautoclicker.core.common.navigation.navigator.getDebuggingNavigator
 import com.buzbuz.smartautoclicker.core.common.navigation.navigator.getTutorialNavigator
 import com.buzbuz.smartautoclicker.core.common.overlays.LocalOverlayMenuWindow
 import com.buzbuz.smartautoclicker.core.common.overlays.OverlayMenuWindow
 import com.buzbuz.smartautoclicker.core.common.overlays.composable.OverlayKeyEventHandler
 import com.buzbuz.smartautoclicker.core.common.overlays.composable.OverlayMenuMoveButton
+import com.buzbuz.smartautoclicker.core.common.overlays.composable.ScreenOverlay
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.MenuDestination
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayBackStack
 import com.buzbuz.smartautoclicker.core.common.tutorial.domain.model.Tip
@@ -81,10 +125,7 @@ import com.buzbuz.smartautoclicker.feature.overlay.config.smart.R
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.common.starters.pushAlphabetSheet
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.common.starters.pushRestartMediaProjection
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.condition.text.alphabet.AlphabetSheet
-import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu.debugging.LiveDebuggingActionsItem
-import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu.debugging.LiveDebuggingDisplayConfig
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu.debugging.LiveDebuggingPanel
-import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu.debugging.LiveDebuggingUiState
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.scenario.ScenarioDestination
 
 import kotlinx.coroutines.launch
@@ -136,16 +177,51 @@ internal fun MainMenuScreen(
         event.action == KeyEvent.ACTION_DOWN && event.isStopScenarioKey() && viewModel.stopDetection()
     }
 
+    val currentState = uiState ?: MainMenuUiState(
+        isDetecting = false,
+        isPlayButtonEnabled = false,
+        isProjectionErrorVisible = false,
+        isDebugPanelVisible = false,
+    )
+
+    // Render live debugging on a non-touchable fullscreen layer so game taps always pass through (#944).
+    ScreenOverlay(
+        visible = currentState.isDebugPanelVisible,
+        touchable = false,
+    ) {
+        if (currentState.isDebugPanelVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.navigationBars)
+                            .union(WindowInsets.displayCutout),
+                    )
+                    .padding(KlickrTheme.spacing.s),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(KlickrTheme.overlay.menuShape)
+                        .background(KlickrTheme.overlay.menuBackground),
+                ) {
+                    LiveDebuggingPanel()
+                }
+            }
+        }
+    }
+
     MainMenu(
-        uiState = uiState ?: MainMenuUiState(
-            isDetecting = false,
-            isPlayButtonEnabled = false,
-            isProjectionErrorVisible = false,
-            isDebugPanelVisible = false,
-        ),
+        uiState = currentState,
         onPlayPauseClicked = dropUnlessResumed { onPlayPauseClicked(context, backStack, viewModel) },
         onStopClicked = dropUnlessResumed { onStopClicked() },
         onConfigClicked = dropUnlessResumed { onConfigClicked(context, backStack, viewModel) },
+        onQuickDiagnosticsClicked = dropUnlessResumed {
+            context.getDebuggingNavigator().pushQuickDiagnosticsDialog(backStack)
+        },
+        onCollapseClicked = dropUnlessResumed { viewModel.toggleMenuCollapsed() },
+        onExpandClicked = dropUnlessResumed { viewModel.expandMenu() },
     )
 }
 
@@ -214,86 +290,335 @@ internal fun MainMenu(
     onPlayPauseClicked: () -> Unit,
     onStopClicked: () -> Unit,
     onConfigClicked: () -> Unit,
+    onQuickDiagnosticsClicked: () -> Unit,
+    onCollapseClicked: () -> Unit,
+    onExpandClicked: () -> Unit,
     modifier: Modifier = Modifier,
-    debugPanel: @Composable () -> Unit = { LiveDebuggingPanel() },
 ) {
-    OverlayMenuSurface(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MenuButtons(
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val overlayWindow = LocalOverlayMenuWindow.current
+
+    // Lookahead aware: MenuWindowHost resizes smoothly between expanded pill and compact Mini-HUD.
+    AnimatedContent(
+        targetState = uiState.isMenuCollapsed,
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(RESIZE_DURATION_MS)) + scaleIn(tween(RESIZE_DURATION_MS), initialScale = MINI_HUD_TRANSITION_SCALE))
+                .togetherWith(fadeOut(tween(RESIZE_DURATION_MS)) + scaleOut(tween(RESIZE_DURATION_MS), targetScale = MINI_HUD_TRANSITION_SCALE))
+                .using(SizeTransform(clip = false) { _, _ -> tween(RESIZE_DURATION_MS) })
+        },
+        label = "MainMenuCollapse",
+    ) { isCollapsed ->
+        if (isCollapsed) {
+            MiniHud(
                 uiState = uiState,
                 onPlayPauseClicked = onPlayPauseClicked,
-                onStopClicked = onStopClicked,
-                onConfigClicked = onConfigClicked,
+                onExpandClicked = onExpandClicked,
+                isPositionLocked = overlayWindow.isPositionLocked,
+                onMoveBy = { dx, dy -> overlayWindow.moveBy(dx, dy) },
             )
+        } else {
+            OverlayMenuSurface {
+                MenuButtons(
+                    uiState = uiState,
+                    isLandscape = isLandscape,
+                    onPlayPauseClicked = onPlayPauseClicked,
+                    onStopClicked = onStopClicked,
+                    onConfigClicked = onConfigClicked,
+                    onQuickDiagnosticsClicked = onQuickDiagnosticsClicked,
+                    onCollapseClicked = onCollapseClicked,
+                )
+            }
+        }
+    }
+}
 
-            // Changed in the same transition than the buttons: the window is resized only once for both
+@Composable
+private fun MenuButtons(
+    uiState: MainMenuUiState,
+    isLandscape: Boolean,
+    onPlayPauseClicked: () -> Unit,
+    onStopClicked: () -> Unit,
+    onConfigClicked: () -> Unit,
+    onQuickDiagnosticsClicked: () -> Unit,
+    onCollapseClicked: () -> Unit,
+) {
+    if (isLandscape) {
+        OverlayMenuButtonRow {
+            PlayPauseButton(uiState = uiState, onPlayPauseClicked = onPlayPauseClicked)
+
+            // Lookahead aware: the menu window is resized once, to the biggest size, instead of on each frame
             AnimatedVisibility(
-                visible = uiState.isDebugPanelVisible,
+                visible = !uiState.isDetecting,
                 enter = expandHorizontally(tween(RESIZE_DURATION_MS)) + fadeIn(tween(RESIZE_DURATION_MS)),
                 exit = shrinkHorizontally(tween(RESIZE_DURATION_MS)) + fadeOut(tween(RESIZE_DURATION_MS)),
             ) {
-                debugPanel()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StopAndConfigButtons(onStopClicked = onStopClicked, onConfigClicked = onConfigClicked)
+                }
             }
+
+            QuickDiagnosticsAndCollapseButtons(
+                isLandscape = true,
+                onQuickDiagnosticsClicked = onQuickDiagnosticsClicked,
+                onCollapseClicked = onCollapseClicked,
+            )
+
+            OverlayMenuMoveButton(
+                icon = R.drawable.ds_ic_move,
+                contentDescription = stringResource(R.string.content_desc_move_menu),
+            )
+        }
+    } else {
+        OverlayMenuButtonColumn {
+            PlayPauseButton(uiState = uiState, onPlayPauseClicked = onPlayPauseClicked)
+
+            // Lookahead aware: the menu window is resized once, to the biggest size, instead of on each frame
+            AnimatedVisibility(
+                visible = !uiState.isDetecting,
+                enter = expandVertically(tween(RESIZE_DURATION_MS)) + fadeIn(tween(RESIZE_DURATION_MS)),
+                exit = shrinkVertically(tween(RESIZE_DURATION_MS)) + fadeOut(tween(RESIZE_DURATION_MS)),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    StopAndConfigButtons(onStopClicked = onStopClicked, onConfigClicked = onConfigClicked)
+                }
+            }
+
+            QuickDiagnosticsAndCollapseButtons(
+                isLandscape = false,
+                onQuickDiagnosticsClicked = onQuickDiagnosticsClicked,
+                onCollapseClicked = onCollapseClicked,
+            )
+
+            OverlayMenuMoveButton(
+                icon = R.drawable.ds_ic_move,
+                contentDescription = stringResource(R.string.content_desc_move_menu),
+            )
         }
     }
 }
 
 @OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
-private fun MenuButtons(
+private fun PlayPauseButton(
     uiState: MainMenuUiState,
     onPlayPauseClicked: () -> Unit,
+) {
+    Box {
+        OverlayMenuButton(
+            painter = rememberAnimatedVectorPainter(
+                animatedImageVector = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_pause),
+                atEnd = uiState.isDetecting,
+            ),
+            contentDescription = stringResource(R.string.content_desc_play_pause_scenario),
+            modifier = Modifier.tutorialMonitored(MonitoredViewType.MAIN_MENU_BUTTON_PLAY),
+            onClick = onPlayPauseClicked,
+            enabled = uiState.isPlayButtonEnabled,
+        )
+
+        if (uiState.isProjectionErrorVisible) {
+            ErrorBadge(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(KlickrTheme.spacing.xs),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopAndConfigButtons(
     onStopClicked: () -> Unit,
     onConfigClicked: () -> Unit,
 ) {
-    OverlayMenuButtonColumn {
-        Box {
-            OverlayMenuButton(
-                painter = rememberAnimatedVectorPainter(
-                    animatedImageVector = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_pause),
-                    atEnd = uiState.isDetecting,
+    OverlayMenuButton(
+        icon = R.drawable.ic_stop,
+        contentDescription = stringResource(R.string.content_desc_stop_clicker),
+        onClick = onStopClicked,
+    )
+    OverlayMenuButton(
+        icon = R.drawable.ds_ic_settings_filled,
+        contentDescription = stringResource(R.string.content_desc_open_event_list),
+        modifier = Modifier.tutorialMonitored(MonitoredViewType.MAIN_MENU_BUTTON_CONFIG),
+        onClick = onConfigClicked,
+    )
+}
+
+@Composable
+private fun QuickDiagnosticsAndCollapseButtons(
+    isLandscape: Boolean,
+    onQuickDiagnosticsClicked: () -> Unit,
+    onCollapseClicked: () -> Unit,
+) {
+    OverlayMenuButton(
+        icon = R.drawable.ds_ic_event_group,
+        contentDescription = stringResource(R.string.content_desc_quick_diagnostics),
+        onClick = onQuickDiagnosticsClicked,
+    )
+    OverlayMenuButton(
+        icon = if (isLandscape) R.drawable.ds_ic_chevron_left else R.drawable.ds_ic_chevron_up,
+        contentDescription = stringResource(R.string.content_desc_collapse_menu),
+        onClick = onCollapseClicked,
+    )
+}
+
+@Composable
+internal fun MiniHud(
+    uiState: MainMenuUiState,
+    onPlayPauseClicked: () -> Unit,
+    onExpandClicked: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPositionLocked: Boolean = false,
+    onMoveBy: ((dx: Int, dy: Int) -> Unit)? = null,
+) {
+    val contentColor = KlickrTheme.overlay.menuContent
+    val miniHudDescription = stringResource(R.string.content_desc_mini_hud)
+    val toggleLabel = stringResource(R.string.content_desc_mini_hud_toggle)
+    val expandLabel = stringResource(R.string.content_desc_expand_menu)
+    val fpsText = stringResource(R.string.mini_hud_fps_format, uiState.currentFps)
+
+    Row(
+        modifier = modifier
+            .graphicsLayer { alpha = MINI_HUD_ALPHA }
+            .clip(CircleShape)
+            .background(KlickrTheme.overlay.scrim)
+            .border(width = 1.dp, color = contentColor.copy(alpha = MINI_HUD_BORDER_ALPHA), shape = CircleShape)
+            .heightIn(min = MINI_HUD_MIN_HEIGHT),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .semantics(mergeDescendants = true) { contentDescription = miniHudDescription }
+                .combinedClickable(
+                    enabled = true,
+                    onClickLabel = toggleLabel,
+                    onClick = { if (uiState.isPlayButtonEnabled) onPlayPauseClicked() },
+                    onLongClickLabel = expandLabel,
+                    onLongClick = onExpandClicked,
+                )
+                .padding(
+                    start = KlickrTheme.spacing.m,
+                    end = if (onMoveBy != null && !isPositionLocked) KlickrTheme.spacing.xs else KlickrTheme.spacing.m,
+                    top = KlickrTheme.spacing.xs,
+                    bottom = KlickrTheme.spacing.xs,
                 ),
-                contentDescription = stringResource(R.string.content_desc_play_pause_scenario),
-                modifier = Modifier.tutorialMonitored(MonitoredViewType.MAIN_MENU_BUTTON_PLAY),
-                onClick = onPlayPauseClicked,
-                enabled = uiState.isPlayButtonEnabled,
-            )
-
-            if (uiState.isProjectionErrorVisible) {
-                ErrorBadge(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(KlickrTheme.spacing.xs),
-                )
-            }
-        }
-
-        // Lookahead aware: the menu window is resized once, to the biggest size, instead of on each frame
-        AnimatedVisibility(
-            visible = !uiState.isDetecting,
-            enter = expandVertically(tween(RESIZE_DURATION_MS)) + fadeIn(tween(RESIZE_DURATION_MS)),
-            exit = shrinkVertically(tween(RESIZE_DURATION_MS)) + fadeOut(tween(RESIZE_DURATION_MS)),
+            horizontalArrangement = Arrangement.spacedBy(MINI_HUD_ITEM_SPACING),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OverlayMenuButton(
-                    icon = R.drawable.ic_stop,
-                    contentDescription = stringResource(R.string.content_desc_stop_clicker),
-                    onClick = onStopClicked,
+            MiniHudStatusDot(isDetecting = uiState.isDetecting)
+
+            if (uiState.miniHudCounterText != null) {
+                BasicText(
+                    text = uiState.miniHudCounterText,
+                    style = TextStyle(
+                        color = contentColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = MINI_HUD_COUNTER_MAX_WIDTH),
                 )
-                OverlayMenuButton(
-                    icon = R.drawable.ds_ic_settings_filled,
-                    contentDescription = stringResource(R.string.content_desc_open_event_list),
-                    modifier = Modifier.tutorialMonitored(MonitoredViewType.MAIN_MENU_BUTTON_CONFIG),
-                    onClick = onConfigClicked,
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(MINI_HUD_DIVIDER_HEIGHT)
+                        .background(contentColor.copy(alpha = MINI_HUD_DIVIDER_ALPHA)),
                 )
             }
+
+            BasicText(
+                text = fpsText,
+                style = TextStyle(
+                    color = contentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+            )
         }
 
-        OverlayMenuMoveButton(
-            icon = R.drawable.ds_ic_move,
-            contentDescription = stringResource(R.string.content_desc_move_menu),
+        if (onMoveBy != null && !isPositionLocked) {
+            MiniHudDragHandle(onMoveBy = onMoveBy)
+        }
+    }
+}
+
+@Composable
+private fun MiniHudStatusDot(isDetecting: Boolean) {
+    val dotColor = if (isDetecting) {
+        KlickrTheme.colors.gestureMove
+    } else {
+        KlickrTheme.overlay.menuContent.copy(alpha = MINI_HUD_DOT_PAUSED_ALPHA)
+    }
+
+    if (isDetecting) {
+        val pulse by rememberInfiniteTransition(label = "MiniHudPulse").animateFloat(
+            initialValue = MINI_HUD_PULSE_MIN,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(MINI_HUD_PULSE_DURATION_MS, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "MiniHudPulseFactor",
+        )
+        Box(
+            modifier = Modifier
+                .size(MINI_HUD_DOT_SIZE)
+                .graphicsLayer {
+                    alpha = pulse
+                    val scale = MINI_HUD_PULSE_SCALE_MIN + (1f - MINI_HUD_PULSE_SCALE_MIN) * pulse
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(dotColor, CircleShape),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(MINI_HUD_DOT_SIZE)
+                .background(dotColor, CircleShape),
         )
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun MiniHudDragHandle(onMoveBy: (dx: Int, dy: Int) -> Unit) {
+    val lastRawPosition = remember { FloatArray(2) }
+    val moveDescription = stringResource(R.string.content_desc_move_mini_hud)
+
+    Image(
+        painter = painterResource(R.drawable.ds_ic_drag_handle),
+        contentDescription = moveDescription,
+        colorFilter = ColorFilter.tint(KlickrTheme.overlay.menuContent),
+        modifier = Modifier
+            .padding(end = KlickrTheme.spacing.xs)
+            .size(MINI_HUD_DRAG_TOUCH_SIZE)
+            .pointerInteropFilter { event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        lastRawPosition[0] = event.rawX
+                        lastRawPosition[1] = event.rawY
+                        true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - lastRawPosition[0]).toInt()
+                        val dy = (event.rawY - lastRawPosition[1]).toInt()
+                        if (dx != 0 || dy != 0) {
+                            lastRawPosition[0] += dx
+                            lastRawPosition[1] += dy
+                            onMoveBy(dx, dy)
+                        }
+                        true
+                    }
+
+                    else -> false
+                }
+            }
+            .padding(MINI_HUD_DRAG_ICON_PADDING),
+    )
 }
 
 @ComponentPreviews
@@ -306,8 +631,8 @@ private fun MainMenuPreview() {
 
     KlickrTheme(dynamicColor = false) {
         CompositionLocalProvider(LocalOverlayMenuWindow provides previewWindow) {
-            Column {
-                Row {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MainMenu(
                         uiState = MainMenuUiState(
                             isDetecting = false,
@@ -318,9 +643,10 @@ private fun MainMenuPreview() {
                         onPlayPauseClicked = {},
                         onStopClicked = {},
                         onConfigClicked = {},
+                        onQuickDiagnosticsClicked = {},
+                        onCollapseClicked = {},
+                        onExpandClicked = {},
                     )
-
-                    Spacer(Modifier.width(10.dp))
 
                     MainMenu(
                         uiState = MainMenuUiState(
@@ -332,42 +658,46 @@ private fun MainMenuPreview() {
                         onPlayPauseClicked = {},
                         onStopClicked = {},
                         onConfigClicked = {},
+                        onQuickDiagnosticsClicked = {},
+                        onCollapseClicked = {},
+                        onExpandClicked = {},
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                MainMenu(
+                    uiState = MainMenuUiState(
+                        isDetecting = false,
+                        isPlayButtonEnabled = true,
+                        isProjectionErrorVisible = false,
+                        isDebugPanelVisible = false,
+                        isMenuCollapsed = true,
+                        miniHudCounterText = null,
+                        currentFps = 0,
+                    ),
+                    onPlayPauseClicked = {},
+                    onStopClicked = {},
+                    onConfigClicked = {},
+                    onQuickDiagnosticsClicked = {},
+                    onCollapseClicked = {},
+                    onExpandClicked = {},
+                )
 
                 MainMenu(
                     uiState = MainMenuUiState(
                         isDetecting = true,
                         isPlayButtonEnabled = true,
                         isProjectionErrorVisible = false,
-                        isDebugPanelVisible = true,
+                        isDebugPanelVisible = false,
+                        isMenuCollapsed = true,
+                        miniHudCounterText = "coins: 142",
+                        currentFps = 15,
                     ),
                     onPlayPauseClicked = {},
                     onStopClicked = {},
                     onConfigClicked = {},
-                    debugPanel = {
-                        LiveDebuggingPanel(
-                            lastPositive = LiveDebuggingUiState(
-                                eventIcon = R.drawable.ic_condition,
-                                eventName = "Collect the daily reward",
-                                eventFulfilledCount = "42",
-                                eventDuration = "87ms",
-                                actions = listOf(
-                                    LiveDebuggingActionsItem(R.drawable.ic_action_click),
-                                    LiveDebuggingActionsItem(R.drawable.ic_action_pause),
-                                ),
-                            ),
-                            heldEvent = "Hold the jump button - 3s",
-                            displayConfig = LiveDebuggingDisplayConfig(
-                                showEventStats = true,
-                                showActions = true,
-                                showHeldFinger = true,
-                            ),
-                            modifier = Modifier.background(KlickrTheme.overlay.menuBackground),
-                        )
-                    }
+                    onQuickDiagnosticsClicked = {},
+                    onCollapseClicked = {},
+                    onExpandClicked = {},
                 )
             }
         }
@@ -376,4 +706,19 @@ private fun MainMenuPreview() {
 
 /** Same as the default LayoutTransition duration, used by the View based menus. */
 private const val RESIZE_DURATION_MS = 300
+private const val MINI_HUD_ALPHA = 0.35f
+private const val MINI_HUD_BORDER_ALPHA = 0.25f
+private const val MINI_HUD_DIVIDER_ALPHA = 0.35f
+private const val MINI_HUD_DOT_PAUSED_ALPHA = 0.65f
+private const val MINI_HUD_PULSE_MIN = 0.6f
+private const val MINI_HUD_PULSE_SCALE_MIN = 0.85f
+private const val MINI_HUD_PULSE_DURATION_MS = 900
+private const val MINI_HUD_TRANSITION_SCALE = 0.9f
+private val MINI_HUD_MIN_HEIGHT = 32.dp
+private val MINI_HUD_ITEM_SPACING = 6.dp
+private val MINI_HUD_DOT_SIZE = 8.dp
+private val MINI_HUD_DIVIDER_HEIGHT = 10.dp
+private val MINI_HUD_COUNTER_MAX_WIDTH = 76.dp
+private val MINI_HUD_DRAG_TOUCH_SIZE = 24.dp
+private val MINI_HUD_DRAG_ICON_PADDING = 5.dp
 

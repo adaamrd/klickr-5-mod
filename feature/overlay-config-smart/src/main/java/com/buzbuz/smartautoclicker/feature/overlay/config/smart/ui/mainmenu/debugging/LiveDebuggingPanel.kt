@@ -21,7 +21,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -82,55 +81,51 @@ internal fun LiveDebuggingPanel(
     displayConfig: LiveDebuggingDisplayConfig,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier = modifier.width(PANEL_WIDTH).height(IntrinsicSize.Min)) {
-        VerticalDivider()
+    Column(modifier = modifier.width(PANEL_WIDTH)) {
+        DebugLine(
+            iconRes = lastPositive?.eventIcon,
+            text = lastPositive?.eventName.orEmpty(),
+            fontSize = 14.sp,
+            modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT),
+        )
 
-        Column(modifier = Modifier.weight(1f)) {
-            DebugLine(
-                iconRes = lastPositive?.eventIcon,
-                text = lastPositive?.eventName.orEmpty(),
-                fontSize = 14.sp,
-                modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT),
-            )
-
-            if (displayConfig.showEventStats) {
-                HorizontalDivider()
-                Row(modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT)) {
-                    DebugLine(
-                        iconRes = lastPositive?.let { R.drawable.ds_ic_confirm },
-                        text = lastPositive?.eventFulfilledCount.orEmpty(),
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                    VerticalDivider()
-                    DebugLine(
-                        iconRes = lastPositive?.let { R.drawable.ic_duration },
-                        text = lastPositive?.eventDuration.orEmpty(),
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                }
-            }
-
-            if (displayConfig.showActions) {
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(LINE_HEIGHT)
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    lastPositive?.actions?.forEach { action -> ActionIcon(action.icon) }
-                }
-            }
-
-            if (displayConfig.showHeldFinger) {
-                HorizontalDivider()
+        if (displayConfig.showEventStats) {
+            HorizontalDivider()
+            Row(modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT)) {
                 DebugLine(
-                    iconRes = heldEvent?.let { R.drawable.ic_hold_touch },
-                    text = heldEvent.orEmpty(),
-                    modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT),
+                    iconRes = lastPositive?.let { R.drawable.ds_ic_confirm },
+                    text = lastPositive?.eventFulfilledCount.orEmpty(),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                VerticalDivider()
+                DebugLine(
+                    iconRes = lastPositive?.let { R.drawable.ic_duration },
+                    text = lastPositive?.eventDuration.orEmpty(),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
+        }
+
+        if (displayConfig.showActions) {
+            HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LINE_HEIGHT)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                lastPositive?.actions?.forEach { action -> ActionIcon(action.icon) }
+            }
+        }
+
+        if (displayConfig.showHeldFinger) {
+            HorizontalDivider()
+            DebugLine(
+                iconRes = heldEvent?.let { R.drawable.ic_hold_touch },
+                text = heldEvent.orEmpty(),
+                modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT),
+            )
         }
     }
 }

@@ -99,6 +99,7 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.I
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.IconTextButtonStyle
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.LoadableButton
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.OutlinedLoadableButton
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.TitleIconButton
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.CardStyle
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.ContentCard
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.dialogs.ChoiceDialog
@@ -508,6 +509,8 @@ private fun AutoAccessibilitySection(
 
         WirelessAdbCard(
             wirelessState = state.wirelessState,
+            defaultCollapsed = state.shizukuStatus == ShizukuStatus.READY ||
+                state.hasWriteSecureSettingsPermission,
             onStartPairing = onStartWirelessPairing,
             onStopPairing = onStopWirelessPairing,
             onPairAndGrant = onPairAndGrantWireless,
@@ -752,13 +755,19 @@ private fun EngineReliabilitySection(
             }
         }
 
-        TextInputField(
-            value = state.miniHudPinnedCounterName,
-            onValueChange = onMiniHudPinnedCounterNameChanged,
-            label = stringResource(R.string.label_mini_hud_pinned_counter),
-            helperText = stringResource(R.string.helper_mini_hud_pinned_counter),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        )
+        ContentCard(
+            modifier = Modifier.fillMaxWidth(),
+            title = stringResource(R.string.title_mini_hud_settings),
+            style = CardStyle.Outlined,
+        ) {
+            TextInputField(
+                value = state.miniHudPinnedCounterName,
+                onValueChange = onMiniHudPinnedCounterNameChanged,
+                label = stringResource(R.string.label_mini_hud_pinned_counter),
+                helperText = stringResource(R.string.helper_mini_hud_pinned_counter),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            )
+        }
     }
 }
 
@@ -992,6 +1001,7 @@ private fun ShizukuGrantCard(
 @Composable
 private fun WirelessAdbCard(
     wirelessState: WirelessPairingState,
+    defaultCollapsed: Boolean,
     onStartPairing: () -> Unit,
     onStopPairing: () -> Unit,
     onPairAndGrant: (String) -> Unit,
@@ -1002,6 +1012,10 @@ private fun WirelessAdbCard(
     onReset: () -> Unit,
 ) {
     var pairCode by rememberSaveable { mutableStateOf("") }
+    var manualExpandedOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+
+    val isForceExpanded = wirelessState !is WirelessPairingState.Idle
+    val isExpanded = isForceExpanded || (manualExpandedOverride ?: !defaultCollapsed)
 
     LaunchedEffect(wirelessState) {
         if (wirelessState is WirelessPairingState.Succeeded) {
@@ -1019,8 +1033,49 @@ private fun WirelessAdbCard(
     ContentCard(
         modifier = Modifier.fillMaxWidth(),
         title = stringResource(R.string.title_wireless_adb_grant),
+        titleAction = if (isForceExpanded) {
+            null
+        } else {
+            {
+                TitleIconButton(
+                    icon = if (isExpanded) {
+                        DesignSystemR.drawable.ds_ic_chevron_up
+                    } else {
+                        DesignSystemR.drawable.ds_ic_chevron_down
+                    },
+                    contentDescription = stringResource(
+                        if (isExpanded) {
+                            R.string.content_desc_collapse_section
+                        } else {
+                            R.string.content_desc_expand_section
+                        }
+                    ),
+                    onClick = { manualExpandedOverride = !isExpanded },
+                )
+            }
+        },
         style = CardStyle.Outlined,
+        onClick = if (!isExpanded) {
+            { manualExpandedOverride = true }
+        } else {
+            null
+        },
     ) {
+        if (!isExpanded) {
+            Text(
+                text = stringResource(
+                    if (defaultCollapsed) {
+                        R.string.desc_wireless_adb_collapsed
+                    } else {
+                        R.string.desc_wireless_adb_grant
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@ContentCard
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
             Text(
                 text = stringResource(R.string.desc_wireless_adb_grant),

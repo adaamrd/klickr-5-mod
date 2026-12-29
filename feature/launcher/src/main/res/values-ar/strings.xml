@@ -326,4 +326,10 @@
     <string name="feedback_adb_command_copied_shell" tools:ignore="ExtraTranslation">تم نسخ \"%1$s\". نفّذه في aShell You أو adb shell.</string>
     <string name="feedback_single_grant_succeeded" tools:ignore="ExtraTranslation">تم منح \"%1$s\" عبر Shizuku.</string>
 
+    <!-- Settings Card Polish (S5.4) -->
+    <string name="title_mini_hud_settings" tools:ignore="ExtraTranslation">اللوحة المصغرة</string>
+    <string name="desc_wireless_adb_collapsed" tools:ignore="ExtraTranslation">مُطوى لأن Shizuku أو WRITE_SECURE_SETTINGS جاهز.</string>
+    <string name="content_desc_expand_section" tools:ignore="ExtraTranslation">توسيع</string>
+    <string name="content_desc_collapse_section" tools:ignore="ExtraTranslation">طيّ</string>
+
 </resources>

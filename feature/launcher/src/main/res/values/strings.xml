@@ -282,4 +282,10 @@
     <string name="feedback_adb_command_copied_shell" translatable="false">Copied \"%1$s\". Run it in aShell You or adb shell.</string>
     <string name="feedback_single_grant_succeeded" translatable="false">Granted \"%1$s\" via Shizuku.</string>
 
+    <!-- Settings Card Polish (S5.4) -->
+    <string name="title_mini_hud_settings" translatable="false">Mini-HUD</string>
+    <string name="desc_wireless_adb_collapsed" translatable="false">Collapsed while Shizuku or WRITE_SECURE_SETTINGS is ready.</string>
+    <string name="content_desc_expand_section" translatable="false">Expand</string>
+    <string name="content_desc_collapse_section" translatable="false">Collapse</string>
+
 </resources>

@@ -151,7 +151,8 @@ class SettingsViewModel @Inject constructor(
             ) { freezeWatchdog, stepConfirm, safetyGuard ->
                 Triple(freezeWatchdog, stepConfirm, safetyGuard)
             },
-        ) { (adaptiveFpsEnabled, humanizer, touchGracePause), (freezeWatchdog, stepConfirm, safetyGuard) ->
+            settingsRepository.miniHudPinnedCounterNameFlow,
+        ) { (adaptiveFpsEnabled, humanizer, touchGracePause), (freezeWatchdog, stepConfirm, safetyGuard), miniHudPinnedCounterName ->
             EngineReliabilityUiState(
                 isAdaptiveFpsEnabled = adaptiveFpsEnabled,
                 humanizer = humanizer,
@@ -159,6 +160,7 @@ class SettingsViewModel @Inject constructor(
                 freezeWatchdog = freezeWatchdog,
                 stepConfirm = stepConfirm,
                 safetyGuard = safetyGuard,
+                miniHudPinnedCounterName = miniHudPinnedCounterName,
             )
         }
 
@@ -307,6 +309,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setSafetyGuardStopOnCap(stopOnCap: Boolean) {
         updateSafetyGuardSettings { it.copy(stopOnCap = stopOnCap) }
+    }
+
+    fun setMiniHudPinnedCounterName(counterName: String) {
+        settingsRepository.setMiniHudPinnedCounterName(counterName.trim())
     }
 
     private fun updateHumanizerProfile(transform: (HumanizerProfile) -> HumanizerProfile) {

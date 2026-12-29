@@ -92,6 +92,7 @@ class SettingsViewModelTest {
     private val freezeWatchdogSettingsFlow = MutableStateFlow(FreezeWatchdogSettings())
     private val stepConfirmSettingsFlow = MutableStateFlow(StepConfirmSettings())
     private val safetyGuardSettingsFlow = MutableStateFlow(SafetyGuardSettings())
+    private val miniHudPinnedCounterNameFlow = MutableStateFlow("")
     private val shizukuStatusFlow = MutableStateFlow(ShizukuStatus.NOT_INSTALLED)
     private val wirelessStateFlow = MutableStateFlow<WirelessPairingState>(WirelessPairingState.Idle)
     private val privacySettingRequiredFlow = MutableStateFlow(false)
@@ -130,6 +131,7 @@ class SettingsViewModelTest {
         every { mockSettingsRepository.freezeWatchdogSettingsFlow } returns freezeWatchdogSettingsFlow
         every { mockSettingsRepository.stepConfirmSettingsFlow } returns stepConfirmSettingsFlow
         every { mockSettingsRepository.safetyGuardSettingsFlow } returns safetyGuardSettingsFlow
+        every { mockSettingsRepository.miniHudPinnedCounterNameFlow } returns miniHudPinnedCounterNameFlow
         every { mockShizukuGranter.status } returns shizukuStatusFlow
         every { mockShizukuGranter.refreshStatus() } answers { shizukuStatusFlow.value }
         every { mockWirelessGranter.state } returns wirelessStateFlow
@@ -815,6 +817,27 @@ class SettingsViewModelTest {
             )
         }
         assertEquals(0.0.toRawBits(), normalizedZeroSlot.last().maxCounterValue.toRawBits())
+    }
+
+    @Test
+    fun `engineReliability uiState reflects miniHudPinnedCounterNameFlow`() = runTest {
+        collectUiState()
+        assertEquals("", requireUiState().engineReliability.miniHudPinnedCounterName)
+
+        miniHudPinnedCounterNameFlow.value = "Coins"
+        assertEquals("Coins", requireUiState().engineReliability.miniHudPinnedCounterName)
+
+        miniHudPinnedCounterNameFlow.value = ""
+        assertEquals("", requireUiState().engineReliability.miniHudPinnedCounterName)
+    }
+
+    @Test
+    fun `setMiniHudPinnedCounterName trims whitespace before persisting`() {
+        viewModel.setMiniHudPinnedCounterName("  Coins Earned  ")
+        viewModel.setMiniHudPinnedCounterName("   ")
+
+        verify(exactly = 1) { mockSettingsRepository.setMiniHudPinnedCounterName("Coins Earned") }
+        verify(exactly = 1) { mockSettingsRepository.setMiniHudPinnedCounterName("") }
     }
 
     private fun createViewModel(): SettingsViewModel =

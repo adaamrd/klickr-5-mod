@@ -73,6 +73,7 @@ data class EngineReliabilityUiState(
     val freezeWatchdog: FreezeWatchdogSettings = FreezeWatchdogSettings(),
     val stepConfirm: StepConfirmSettings = StepConfirmSettings(),
     val safetyGuard: SafetyGuardSettings = SafetyGuardSettings(),
+    val miniHudPinnedCounterName: String = "",
 )
 
 data class AdbGrantCommand(

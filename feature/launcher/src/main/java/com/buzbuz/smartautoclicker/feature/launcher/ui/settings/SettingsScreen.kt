@@ -171,6 +171,7 @@ fun SettingsScreen(
         onSafetyGuardCounterNameChange = viewModel::setSafetyGuardWatchedCounterName,
         onSafetyGuardMaxValueChange = viewModel::setSafetyGuardMaxCounterValue,
         onSafetyGuardStopOnCapChange = viewModel::setSafetyGuardStopOnCap,
+        onMiniHudPinnedCounterNameChanged = viewModel::setMiniHudPinnedCounterName,
         onPrivacySettingsClick = dropUnlessResumed { activity?.let(viewModel::showPrivacySettings) },
         onTroubleshootingClick = dropUnlessResumed { activity?.let(viewModel::showTroubleshootingDialog) },
         onProCheckAgain = viewModel::checkPurchasesAgain,
@@ -227,6 +228,7 @@ internal fun Settings(
     onSafetyGuardCounterNameChange: (String) -> Unit = {},
     onSafetyGuardMaxValueChange: (String) -> Unit = {},
     onSafetyGuardStopOnCapChange: (Boolean) -> Unit = {},
+    onMiniHudPinnedCounterNameChanged: (String) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val proFieldRequester = remember { BringIntoViewRequester() }
@@ -338,6 +340,7 @@ internal fun Settings(
                     onSafetyGuardCounterNameChange = onSafetyGuardCounterNameChange,
                     onSafetyGuardMaxValueChange = onSafetyGuardMaxValueChange,
                     onSafetyGuardStopOnCapChange = onSafetyGuardStopOnCapChange,
+                    onMiniHudPinnedCounterNameChanged = onMiniHudPinnedCounterNameChanged,
                 )
 
                 SectionHeader(
@@ -499,6 +502,7 @@ private fun EngineReliabilitySection(
     onSafetyGuardCounterNameChange: (String) -> Unit,
     onSafetyGuardMaxValueChange: (String) -> Unit,
     onSafetyGuardStopOnCapChange: (Boolean) -> Unit,
+    onMiniHudPinnedCounterNameChanged: (String) -> Unit,
 ) {
     SectionHeader(
         title = stringResource(R.string.list_header_settings_engine_reliability),
@@ -699,6 +703,14 @@ private fun EngineReliabilitySection(
                 }
             }
         }
+
+        TextInputField(
+            value = state.miniHudPinnedCounterName,
+            onValueChange = onMiniHudPinnedCounterNameChanged,
+            label = stringResource(R.string.label_mini_hud_pinned_counter),
+            helperText = stringResource(R.string.helper_mini_hud_pinned_counter),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        )
     }
 }
 

@@ -78,13 +78,15 @@ internal class QSTileLauncherViewModel @Inject constructor(
         if (permissionFlowJob?.isActive == true) return
 
         permissionFlowJob = viewModelScope.launch {
-            if (settingsRepository.isAutoAccessibilityEnabled() &&
+            if (settingsRepository.awaitAutoAccessibilityEnabled() &&
                 !qsTileRepository.isAccessibilityServiceStarted()
             ) {
                 val result = autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
                 Log.i(TAG, "Auto-accessibility reconnect before tile launch: $result")
                 awaitAccessibilityServiceReady()
             }
+
+            if (activity.isFinishing || activity.isDestroyed) return@launch
 
             requestServicePermissions(
                 activity = activity,

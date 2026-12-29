@@ -184,7 +184,6 @@ class AutoAccessibilityEnabler @Inject constructor(
                 )
             }
 
-            lastCycleTimestampMs = now
             val removedValue = removeAccessibilityService(currentEnabled, componentName)
             val wroteRemoved = secureSettings.putString(
                 resolver,
@@ -196,6 +195,7 @@ class AutoAccessibilityEnabler @Inject constructor(
                     "Failed to remove service from ENABLED_ACCESSIBILITY_SERVICES.",
                 )
             }
+            lastCycleTimestampMs = now
 
             var restoreFailure: AutoAccessibilityEnableResult? = null
             try {

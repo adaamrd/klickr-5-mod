@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -195,6 +196,9 @@ internal class SettingsRepositoryImpl @Inject constructor(
     override fun isAutoAccessibilityEnabled(): Boolean =
         _isAutoAccessibilityEnabledFlow.value
 
+    override suspend fun awaitAutoAccessibilityEnabled(): Boolean =
+        dataSource.isAutoAccessibilityEnabled().first()
+
     override fun toggleAutoAccessibility() {
         coroutineScope.launch {
             dataSource.toggleAutoAccessibility()
@@ -204,6 +208,9 @@ internal class SettingsRepositoryImpl @Inject constructor(
 
     override fun isAutoGrantWirelessBackupEnabled(): Boolean =
         _isAutoGrantWirelessBackupEnabledFlow.value
+
+    override suspend fun awaitAutoGrantWirelessBackupEnabled(): Boolean =
+        dataSource.isAutoGrantWirelessBackupEnabled().first()
 
     override fun toggleAutoGrantWirelessBackup() {
         coroutineScope.launch {

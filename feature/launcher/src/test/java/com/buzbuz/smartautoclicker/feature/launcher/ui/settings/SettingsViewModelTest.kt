@@ -523,16 +523,20 @@ class SettingsViewModelTest {
                     ServicePermissionState(ServicePermission.NOTIFICATION, isGranted = true),
                 )
             }
+            val gate = CompletableDeferred<AutoAccessibilityEnableResult>()
             coEvery {
                 mockAutoAccessibilityEnabler.ensureEnabled(
                     forceCycle = true,
                     cycleDelayMs = any(),
                     cooldownMs = 0L,
                 )
-            } returns AutoAccessibilityEnableResult.Restarted
+            } coAnswers { gate.await() }
             collectUiState()
 
             viewModel.reconnectAccessibilityNow()
+            assertTrue(requireUiState().autoAccessibility.isReconnecting)
+
+            gate.complete(AutoAccessibilityEnableResult.Restarted)
             serviceRunning = true
             testDispatcher.scheduler.advanceTimeBy(150L)
             testDispatcher.scheduler.runCurrent()
@@ -544,6 +548,7 @@ class SettingsViewModelTest {
                     cooldownMs = 0L,
                 )
             }
+            assertFalse(requireUiState().autoAccessibility.isReconnecting)
             assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
             assertEquals(R.string.feedback_accessibility_restarted, requireUiState().autoAccessibility.feedback?.messageRes)
             assertEquals(0, requireUiState().missingPermissionsCount)
@@ -839,11 +844,32 @@ class SettingsViewModelTest {
                 requireUiState().autoAccessibility.feedback?.messageRes,
             )
 
+            // Auto-accessibility disabled -> WRITE_SECURE_SETTINGS succeeds without force-cycling.
+            autoAccessibilityEnabledFlow.value = false
+            viewModel.onAdbGrantCommandClicked(GrantCommandType.WRITE_SECURE_SETTINGS) {}
+            coVerify(exactly = 1) {
+                mockShizukuGranter.grantSinglePrivilege(GrantCommandType.WRITE_SECURE_SETTINGS)
+            }
+            coVerify(exactly = 0) {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = any(),
+                    cycleDelayMs = any(),
+                    cooldownMs = any(),
+                )
+            }
+            assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+            assertEquals(
+                R.string.feedback_single_grant_succeeded,
+                requireUiState().autoAccessibility.feedback?.messageRes,
+            )
+
+            // Auto-accessibility enabled -> WRITE_SECURE_SETTINGS force-cycles when service is stopped.
+            autoAccessibilityEnabledFlow.value = true
             viewModel.onAdbGrantCommandClicked(GrantCommandType.WRITE_SECURE_SETTINGS) {}
             testDispatcher.scheduler.advanceTimeBy(1_500L)
             testDispatcher.scheduler.runCurrent()
 
-            coVerify(exactly = 1) {
+            coVerify(exactly = 2) {
                 mockShizukuGranter.grantSinglePrivilege(GrantCommandType.WRITE_SECURE_SETTINGS)
             }
             coVerify(exactly = 1) {

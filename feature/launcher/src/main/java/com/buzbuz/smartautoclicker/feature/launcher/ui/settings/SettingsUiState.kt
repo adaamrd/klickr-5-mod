@@ -60,6 +60,7 @@ data class AutoAccessibilityUiState(
     val adbCommands: List<AdbGrantCommand> = emptyList(),
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val isShizukuGranting: Boolean = false,
+    val isReconnecting: Boolean = false,
     val grantingCommandType: GrantCommandType? = null,
     val wirelessState: WirelessPairingState = WirelessPairingState.Idle,
     val feedback: AutoAccessibilityFeedback? = null,

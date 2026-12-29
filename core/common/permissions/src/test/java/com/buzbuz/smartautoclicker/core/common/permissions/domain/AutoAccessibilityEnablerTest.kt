@@ -456,6 +456,46 @@ class AutoAccessibilityEnablerTest {
     }
 
     @Test
+    fun `suspending ensureEnabled does not consume cooldown when removal write fails or throws SecurityException`() =
+        runTest {
+            shadowOf(application).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+            val removeFalseThenOk = FakeSecureSettingsAccess(
+                initialString = FULL_KLICKR_NAME,
+                initialInt = 1,
+                putStringResults = mutableListOf(false, true, true),
+            )
+            assertTrue(
+                enabler.ensureEnabled(removeFalseThenOk, forceCycle = true, cycleDelayMs = 0L, cooldownMs = 10_000L)
+                    is AutoAccessibilityEnableResult.Failed,
+            )
+            // Immediate retry within 10s cooldown must still cycle.
+            assertEquals(
+                AutoAccessibilityEnableResult.Restarted,
+                enabler.ensureEnabled(removeFalseThenOk, forceCycle = true, cycleDelayMs = 0L, cooldownMs = 10_000L),
+            )
+            assertEquals(2, removeFalseThenOk.stringWriteHistory.size)
+
+            val freshEnabler = AutoAccessibilityEnabler(application, mockAppComponentsProvider).apply {
+                monotonicClockMs = { fakeNowMs }
+            }
+            val removeThrowsThenOk = FakeSecureSettingsAccess(
+                initialString = FULL_KLICKR_NAME,
+                initialInt = 1,
+                throwOnPutStringAtCall = mapOf(1 to SecurityException("blocked remove")),
+            )
+            assertTrue(
+                freshEnabler.ensureEnabled(removeThrowsThenOk, forceCycle = true, cycleDelayMs = 0L, cooldownMs = 10_000L)
+                    is AutoAccessibilityEnableResult.HyperOsSecurityBlocked,
+            )
+            // Immediate retry within 10s cooldown must still cycle.
+            assertEquals(
+                AutoAccessibilityEnableResult.Restarted,
+                freshEnabler.ensureEnabled(removeThrowsThenOk, forceCycle = true, cycleDelayMs = 0L, cooldownMs = 10_000L),
+            )
+            assertEquals(2, removeThrowsThenOk.stringWriteHistory.size)
+        }
+
+    @Test
     fun `suspending ensureEnabled serializes concurrent cycle calls with mutex`() = runTest {
         shadowOf(application).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
         val enteredFirstWrite = CompletableDeferred<Unit>()

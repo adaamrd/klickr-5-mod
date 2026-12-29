@@ -89,7 +89,7 @@ class QSTileLauncherViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
+        coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns false
         every {
             mockRequestServicePermissions(any(), any(), capture(onAllGranted), captureNullable(onMandatoryDenied))
         } just runs
@@ -133,7 +133,7 @@ class QSTileLauncherViewModelTest {
     fun `finished when the slot is no longer bound once permissions are granted`() {
         tileBinding = null
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -143,7 +143,7 @@ class QSTileLauncherViewModelTest {
 
     @Test
     fun `permission flow is started from the activity`() {
-        val activity: ComponentActivity = mockk()
+        val activity = mockActiveActivity()
 
         createViewModel().startPermissionFlow(activity)
 
@@ -154,7 +154,7 @@ class QSTileLauncherViewModelTest {
     fun `permission flow uses the tile accessibility service state`() {
         val isServiceRunning = slot<() -> Boolean>()
         every { mockRequestServicePermissions(any(), capture(isServiceRunning), any(), any()) } just runs
-        createViewModel().startPermissionFlow(mockk())
+        createViewModel().startPermissionFlow(mockActiveActivity())
 
         every { mockQsTileRepository.isAccessibilityServiceStarted() } returns true
         assertTrue(isServiceRunning.captured())
@@ -166,7 +166,7 @@ class QSTileLauncherViewModelTest {
     @Test
     fun `finished when a mandatory permission is denied`() {
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onMandatoryDenied.captured?.invoke()
 
@@ -178,7 +178,7 @@ class QSTileLauncherViewModelTest {
         val scenario: DumbScenario = mockk()
         coEvery { mockDumbRepository.getDumbScenario(SCENARIO_ID) } returns scenario
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -192,7 +192,7 @@ class QSTileLauncherViewModelTest {
         coEvery { mockDumbRepository.getDumbScenario(SCENARIO_ID) } returns scenario
         tileBinding = binding(isSmart = false, autoStart = true, hideOverlay = true)
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -207,7 +207,7 @@ class QSTileLauncherViewModelTest {
         coEvery { mockDumbRepository.getDumbScenario(SCENARIO_ID) } returns scenario
         tileBinding = binding(isSmart = false, autoStart = true, hideOverlay = false)
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -220,7 +220,7 @@ class QSTileLauncherViewModelTest {
         coEvery { mockDumbRepository.getDumbScenario(SCENARIO_ID) } returns scenario
         tileBinding = binding(isSmart = false, autoStart = false, hideOverlay = true)
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -231,7 +231,7 @@ class QSTileLauncherViewModelTest {
     fun `finished when the dumb scenario doesn't exist`() {
         coEvery { mockDumbRepository.getDumbScenario(SCENARIO_ID) } returns null
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -244,7 +244,7 @@ class QSTileLauncherViewModelTest {
         every { mockSettingsRepository.isEntireScreenCaptureForced() } returns true
         tileBinding = binding(isSmart = true)
         val viewModel = createViewModel()
-        viewModel.startPermissionFlow(mockk())
+        viewModel.startPermissionFlow(mockActiveActivity())
 
         onAllGranted.captured()
 
@@ -361,11 +361,11 @@ class QSTileLauncherViewModelTest {
     @Test
     fun `auto accessibility reconnect runs forceCycle and waits up to 1500ms before permission flow`() =
         runTest(testDispatcher) {
-            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
             every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
             coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
                 AutoAccessibilityEnableResult.Restarted
-            val activity: ComponentActivity = mockk()
+            val activity = mockActiveActivity()
 
             val startTime = testScheduler.currentTime
             createViewModel().startPermissionFlow(activity)
@@ -381,11 +381,11 @@ class QSTileLauncherViewModelTest {
     @Test
     fun `auto accessibility reconnect polling exits early when service becomes ready`() =
         runTest(testDispatcher) {
-            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
             every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, false, true)
             coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
                 AutoAccessibilityEnableResult.Restarted
-            val activity: ComponentActivity = mockk()
+            val activity = mockActiveActivity()
 
             val startTime = testScheduler.currentTime
             createViewModel().startPermissionFlow(activity)
@@ -401,11 +401,11 @@ class QSTileLauncherViewModelTest {
     @Test
     fun `auto accessibility reconnect skips delay when service is ready immediately after cycle`() =
         runTest(testDispatcher) {
-            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
             every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, true)
             coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
                 AutoAccessibilityEnableResult.Restarted
-            val activity: ComponentActivity = mockk()
+            val activity = mockActiveActivity()
 
             val startTime = testScheduler.currentTime
             createViewModel().startPermissionFlow(activity)
@@ -420,9 +420,9 @@ class QSTileLauncherViewModelTest {
 
     @Test
     fun `auto accessibility reconnect is skipped when service is already running`() {
-        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
         every { mockQsTileRepository.isAccessibilityServiceStarted() } returns true
-        val activity: ComponentActivity = mockk()
+        val activity = mockActiveActivity()
 
         createViewModel().startPermissionFlow(activity)
 
@@ -438,9 +438,9 @@ class QSTileLauncherViewModelTest {
 
     @Test
     fun `auto accessibility reconnect is skipped when setting is disabled`() {
-        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
+        coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns false
         every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
-        val activity: ComponentActivity = mockk()
+        val activity = mockActiveActivity()
 
         createViewModel().startPermissionFlow(activity)
 
@@ -458,10 +458,10 @@ class QSTileLauncherViewModelTest {
     fun `startPermissionFlow ignores overlapping calls while reconnect is active`() =
         runTest(testDispatcher) {
             val gate = CompletableDeferred<AutoAccessibilityEnableResult>()
-            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
             every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, true)
             coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } coAnswers { gate.await() }
-            val activity: ComponentActivity = mockk()
+            val activity = mockActiveActivity()
             val viewModel = createViewModel()
 
             viewModel.startPermissionFlow(activity)
@@ -474,6 +474,43 @@ class QSTileLauncherViewModelTest {
             advanceUntilIdle()
 
             verify(exactly = 1) { mockRequestServicePermissions(activity, any(), any(), any()) }
+        }
+
+    @Test
+    fun `startPermissionFlow skips requesting permissions if activity is finishing or destroyed`() =
+        runTest(testDispatcher) {
+            var isFinishingFlag = false
+            val gate = CompletableDeferred<AutoAccessibilityEnableResult>()
+            coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
+            every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, true)
+            coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } coAnswers { gate.await() }
+            val finishingDuringReconnect: ComponentActivity = mockk {
+                every { isFinishing } answers { isFinishingFlag }
+                every { isDestroyed } returns false
+            }
+
+            createViewModel().startPermissionFlow(finishingDuringReconnect)
+            isFinishingFlag = true
+            gate.complete(AutoAccessibilityEnableResult.Restarted)
+            advanceUntilIdle()
+
+            verify(exactly = 0) { mockRequestServicePermissions(any(), any(), any(), any()) }
+
+            val destroyedActivity: ComponentActivity = mockk {
+                every { isFinishing } returns false
+                every { isDestroyed } returns true
+            }
+            coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns false
+            createViewModel().startPermissionFlow(destroyedActivity)
+            advanceUntilIdle()
+
+            verify(exactly = 0) { mockRequestServicePermissions(any(), any(), any(), any()) }
+        }
+
+    private fun mockActiveActivity(): ComponentActivity =
+        mockk {
+            every { isFinishing } returns false
+            every { isDestroyed } returns false
         }
 
     private fun binding(isSmart: Boolean, autoStart: Boolean = false, hideOverlay: Boolean = false): TileBinding =

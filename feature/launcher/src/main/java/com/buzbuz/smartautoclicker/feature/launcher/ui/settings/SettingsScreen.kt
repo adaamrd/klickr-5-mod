@@ -488,6 +488,7 @@ private fun AutoAccessibilitySection(
         OutlinedLoadableButton(
             text = stringResource(R.string.button_auto_accessibility_reconnect),
             onClick = onReconnectNowClick,
+            loading = state.isReconnecting,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -1431,7 +1432,9 @@ private fun LanguageSelectorField() {
                 selected = option == selectedOption,
                 onClick = {
                     showLanguageDialog = false
-                    if (option != selectedOption) {
+                    val shouldApply = option != selectedOption ||
+                        (option == AppLanguageOption.SYSTEM && !appLocales.isEmpty)
+                    if (shouldApply) {
                         val targetLocales = if (option.tag == null) {
                             LocaleListCompat.getEmptyLocaleList()
                         } else {

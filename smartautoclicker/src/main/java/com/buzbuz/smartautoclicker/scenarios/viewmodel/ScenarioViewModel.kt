@@ -89,7 +89,6 @@ class ScenarioViewModel @Inject constructor(
 
     fun autoReconnectAccessibilityIfNeeded() {
         if (autoReconnectJob?.isActive == true) return
-        if (!settingsRepository.isAutoAccessibilityEnabled()) return
         if (serviceConnection.isServiceStarted()) return
 
         autoReconnectJob = viewModelScope.launch {
@@ -98,6 +97,9 @@ class ScenarioViewModel @Inject constructor(
     }
 
     private suspend fun runAutoReconnectFlow() {
+        if (!settingsRepository.awaitAutoAccessibilityEnabled()) return
+        if (serviceConnection.isServiceStarted()) return
+
         val result = autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
         if (result !is AutoAccessibilityEnableResult.PermissionMissing &&
             result !is AutoAccessibilityEnableResult.HyperOsSecurityBlocked
@@ -113,13 +115,13 @@ class ScenarioViewModel @Inject constructor(
             if (isCooldownElapsed(lastShizukuAttemptTimestampMs, now)) {
                 lastShizukuAttemptTimestampMs = now
                 if (shizukuGranter.grantPrivileges() is PrivilegeGrantResult.Success) {
-                    autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                    autoAccessibilityEnabler.ensureEnabled(forceCycle = true, cooldownMs = 0L)
                 }
             }
             return
         }
 
-        if (settingsRepository.isAutoGrantWirelessBackupEnabled() &&
+        if (settingsRepository.awaitAutoGrantWirelessBackupEnabled() &&
             shizukuStatus != ShizukuStatus.READY &&
             wirelessGranter.state.value is WirelessPairingState.Idle
         ) {
@@ -127,7 +129,7 @@ class ScenarioViewModel @Inject constructor(
             if (isCooldownElapsed(lastWirelessAttemptTimestampMs, now)) {
                 lastWirelessAttemptTimestampMs = now
                 if (wirelessGranter.grantWithPairedConnection() is PrivilegeGrantResult.Success) {
-                    autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                    autoAccessibilityEnabler.ensureEnabled(forceCycle = true, cooldownMs = 0L)
                 }
             }
         }

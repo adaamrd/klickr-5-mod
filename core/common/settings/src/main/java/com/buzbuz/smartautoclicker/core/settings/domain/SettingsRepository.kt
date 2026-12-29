@@ -60,11 +60,13 @@ interface SettingsRepository {
     /** Allows to automatically re-enable the accessibility service via WRITE_SECURE_SETTINGS. False by default. */
     val isAutoAccessibilityEnabledFlow: Flow<Boolean>
     fun isAutoAccessibilityEnabled(): Boolean
+    suspend fun awaitAutoAccessibilityEnabled(): Boolean
     fun toggleAutoAccessibility()
 
     /** Allows silent Wireless ADB auto-grant fallback when Shizuku is unavailable. False by default. */
     val isAutoGrantWirelessBackupEnabledFlow: Flow<Boolean>
     fun isAutoGrantWirelessBackupEnabled(): Boolean
+    suspend fun awaitAutoGrantWirelessBackupEnabled(): Boolean
     fun toggleAutoGrantWirelessBackup()
 
     /** Allows adaptive frame rate throttling during detection. True by default. */

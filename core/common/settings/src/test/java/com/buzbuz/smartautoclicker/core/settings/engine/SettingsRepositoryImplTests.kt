@@ -30,6 +30,8 @@ import io.mockk.every
 import io.mockk.mockk
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -191,6 +193,45 @@ class SettingsRepositoryImplTests {
         repository.toggleAutoGrantWirelessBackup()
         coVerify(exactly = 1) { mockDataSource.toggleAutoGrantWirelessBackup() }
     }
+
+    @Test
+    fun `awaitAutoAccessibilityEnabled waits for real dataSource emission instead of StateFlow default`() = runTest {
+        val coldFlow = MutableSharedFlow<Boolean>(replay = 0)
+        every { mockDataSource.isAutoAccessibilityEnabled() } returns coldFlow
+        val coldRepository = SettingsRepositoryImpl(
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            dataSource = mockDataSource,
+            scenarioSortSettingsDatasource = mockSortDataSource,
+        )
+
+        val deferred = async { coldRepository.awaitAutoAccessibilityEnabled() }
+        testScheduler.runCurrent()
+        assertFalse(deferred.isCompleted)
+        assertFalse(coldRepository.isAutoAccessibilityEnabled())
+
+        coldFlow.emit(true)
+        assertTrue(deferred.await())
+    }
+
+    @Test
+    fun `awaitAutoGrantWirelessBackupEnabled waits for real dataSource emission instead of StateFlow default`() =
+        runTest {
+            val coldFlow = MutableSharedFlow<Boolean>(replay = 0)
+            every { mockDataSource.isAutoGrantWirelessBackupEnabled() } returns coldFlow
+            val coldRepository = SettingsRepositoryImpl(
+                ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+                dataSource = mockDataSource,
+                scenarioSortSettingsDatasource = mockSortDataSource,
+            )
+
+            val deferred = async { coldRepository.awaitAutoGrantWirelessBackupEnabled() }
+            testScheduler.runCurrent()
+            assertFalse(deferred.isCompleted)
+            assertFalse(coldRepository.isAutoGrantWirelessBackupEnabled())
+
+            coldFlow.emit(true)
+            assertTrue(deferred.await())
+        }
 
     @Test
     fun `isAdaptiveFpsEnabled defaults to true and reflects updates`() = runTest {

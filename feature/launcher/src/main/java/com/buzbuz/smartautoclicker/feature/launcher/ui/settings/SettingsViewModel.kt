@@ -157,6 +157,7 @@ class SettingsViewModel @Inject constructor(
                 },
                 shizukuStatus = shizukuStatus,
                 isShizukuGranting = actionState.isShizukuGranting,
+                isReconnecting = actionState.isReconnecting,
                 grantingCommandType = actionState.grantingCommandType,
                 wirelessState = wirelessState,
                 feedback = actionState.feedback,
@@ -381,12 +382,17 @@ class SettingsViewModel @Inject constructor(
     fun reconnectAccessibilityNow() {
         if (reconnectJob?.isActive == true) return
         reconnectJob = viewModelScope.launch {
-            val result = reconnectAndPollAccessibility(
-                forceCycle = !isAccessibilityServiceRunning(),
-                cooldownMs = 0L,
-            )
-            autoAccessibilityActionState.update {
-                it.copy(feedback = result.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
+            autoAccessibilityActionState.update { it.copy(isReconnecting = true) }
+            try {
+                val result = reconnectAndPollAccessibility(
+                    forceCycle = !isAccessibilityServiceRunning(),
+                    cooldownMs = 0L,
+                )
+                autoAccessibilityActionState.update {
+                    it.copy(feedback = result.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
+                }
+            } finally {
+                autoAccessibilityActionState.update { it.copy(isReconnecting = false) }
             }
         }
     }
@@ -496,7 +502,10 @@ class SettingsViewModel @Inject constructor(
                 if (result is PrivilegeGrantResult.Success) {
                     sessionVerifiedGrants.update { it + type }
                     refreshPermissions()
-                    if (type == GrantCommandType.WRITE_SECURE_SETTINGS && !isAccessibilityServiceRunning()) {
+                    if (type == GrantCommandType.WRITE_SECURE_SETTINGS &&
+                        !isAccessibilityServiceRunning() &&
+                        settingsRepository.isAutoAccessibilityEnabled()
+                    ) {
                         val enableResult = reconnectAndPollAccessibility(
                             forceCycle = true,
                             cooldownMs = 0L,
@@ -868,6 +877,7 @@ internal fun buildAdbGrantCommands(packageName: String): List<AdbGrantCommand> =
 
 private data class AutoAccessibilityActionState(
     val isShizukuGranting: Boolean = false,
+    val isReconnecting: Boolean = false,
     val grantingCommandType: GrantCommandType? = null,
     val feedback: AutoAccessibilityFeedback? = null,
 )

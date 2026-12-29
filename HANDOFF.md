@@ -534,3 +534,43 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
   - `repo.maven.apache.org` returned HTTP `429` (including via `plugins.gradle.org` for `build-logic:convention`); used scratch `/tmp/maven-mirror.init.gradle` prepending `https://maven-central.storage-download.googleapis.com/maven2/` before `gradlePluginPortal()` (preserving implicit portal in `build-logic`) and rewriting `MavenRepo` URLs, then deleted `/tmp/maven-mirror.init.gradle` before pushing.
 - **Next Step (Mode A):**
   - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and verify `static_gate.py --mode strict --cpp-unlocked --apk`.
+
+---
+
+## 16. Phase 6 Power Automation, AI-Ready JSON & Multi-User Sync (`S6.1–S6.5`, `2026-12-29`)
+
+- **Branch:** `mod-5.0.0-beta01` (base `c45e4e7`, `45 files changed, 6231 insertions(+), 226 deletions(-)`)
+- **Commits:**
+  - `95b4c93` `feat(adb-auth): add PROJECT_MEDIA grant and allowlisted multi-user Shizuku manager` (`11` files)
+  - `268f51a` `feat(settings,backup): add settings.json codec, AI schema copy, and direct JSON scenario import` (`22` files)
+  - `dca1afb` `feat(service): add volume-down quick toggle and declare canTakeScreenshot` (`3` files)
+  - `471bb62` `feat(launcher): polish settings, add presets, volume toggle, recoveryGroupId, counters, and multi-user sync` (`9` files — combines `S6.4` and `S6.5` as one verified commit because both slices share `SettingsUiState.kt`, `SettingsViewModel.kt`, `SettingsScreen.kt`, `strings.xml`, and `SettingsViewModelTest.kt`, avoiding an untested intermediate state)
+- **Summary of S6.1–S6.5:**
+  - **S6.1 (`core/common/adb-auth`):** Added `GrantCommandType.PROJECT_MEDIA` (`appops set <pkg> PROJECT_MEDIA allow`) to `ShizukuShellUserService` and `AdbGrantCommands`, running `PROJECT_MEDIA` as best-effort/non-fatal in batch `ShizukuPrivilegeGranterImpl.grantPrivileges()` while keeping `grantSinglePrivilege(GrantCommandType.PROJECT_MEDIA)` exact. Enforced a strict server-side `parseAllowlistedCommand()` validator inside `ShizukuShellUserService` and replaced `ProcessBuilder("sh", "-c", ...)` with tokenized `ProcessBuilder(argv)` (rejecting non-allowlisted commands, shell metacharacters, traversal, and invalid user IDs). Added `ShizukuMultiUserManager` (`listSecondaryUsers`, `installAndGrantForUser`, `copySyncFileToUser`), bound in `ShizukuAuthModule`, with `.trim()` user-name parsing (`"security space"`, `" Island "`), stopped-user guards, and `/storage/emulated/<userId>/Download/KlickrSync/<fileName>` sync path. `ShizukuProvider` and `<queries>` in `AndroidManifest.xml` untouched.
+  - **S6.2 (`core/common/settings`, `feature/backup`):** Added `isVolumeKeyToggleEnabled` (default `false`), `HumanizerPreset` (`SUBTLE`, `BALANCED`, `AGGRESSIVE`, `CUSTOM`), `SettingsSnapshot`, and reflection-free `SettingsSnapshotCodec` (`formatVersion = 1`, `libs.kotlinx.serialization.json` without compiler plugin, ignores unknown keys, clamps numeric fields and rejects `NaN`/non-finite/malformed/unsupported versions). Added `RawJsonScenarioZipper` (`dumb-1/1.json` vs `1/1.json`, stale cleanup >1h, exit cleanup via `BackupScreenEntries`), `AiScenarioPromptBuilder` (real `DisplayConfigManager` resolution, v3 Simple & v29 Smart valid JSON examples), and **Settings & AI JSON** card in `BackupHomeScreen` (`Export klickr_settings.json`, `Import settings.json`, `Copy AI Scenario Prompt`, `Import Raw Scenario .json`). Existing `.zip` backup/import flow and `DATABASE_VERSION = 29` untouched.
+  - **S6.3 (`smartautoclicker`):** Added `android:canTakeScreenshot="true"` in `accessibilityservice.xml`, implemented `consumedVolumeDown` quick play/pause toggle in `LocalService.onKeyEvent` (ignores repeats, swallows matching `ACTION_UP`, resets in `cleanUpScenario()`), and added `LocalServiceVolumeToggleTest` (`mockkConstructor(ServiceNotificationController::class)` since `androidApp` lacks Robolectric resources).
+  - **S6.4 & S6.5 (`feature/launcher`):** Fixed `FeedbackTone.SUCCESS` contrast (`success.copy(alpha = 0.14f)` + `onSurface` + subtle border) and LTR BiDi wrapping on `appVersion`; added `PROJECT_MEDIA` 4th button in `AdbCommandsCard` with honest session-verification (Shizuku batch marks 3 core grants, single `PROJECT_MEDIA` and Wireless ADB mark `PROJECT_MEDIA`); added Volume-Down `SwitchField`, `AnimatedVisibility` collapse on all 5 Engine cards, `HumanizerPreset` `FlowRow` `FilterChip`s, `recoveryGroupId` `EngineLongField` (`0L <-> -1L` sentinel), and Material 3 `AlertDialog` `PersistentCountersDialog` outside `verticalScroll`. Added collapsible `MultiUserSyncCard` (`SyncFileWriter` using `MediaStore.Downloads` `Download/KlickrSync/` with `IS_PENDING` lifecycle, suspending `finalize()`/`discard()` on `ioDispatcher`, API < 29 fallback) with per-user `Install & Grant` / `Sync Settings` / `Sync Scenarios` and always-visible `Import klickr_settings.json` button + helper.
+- **Verification Rounds & Fixes Applied:**
+  - Round 1 caught: `@param:` on secondary constructor (`ShizukuMultiUserManagerImpl.kt`), missing server-side allowlist in `ShizukuShellUserService.kt` (removed `sh -c`), inline `{...}` prose in `AiScenarioPromptBuilder.kt:53`, `LocalContextGetResourceValueCall` in `BackupScreenEntries.kt:152`, and non-suspending `SyncDestination.finalize/discard` (fixed to `suspend` on `ioDispatcher`).
+  - Round 2 caught: `TYPE_INTERSECTION_AS_REIFIED_ERROR` in `SettingsScreen.kt:1074, 1108` (fixed via `map<FeedbackArg, Any> { ... }.toTypedArray()`).
+  - Round 3–4 caught: missing Robolectric resources in `LocalServiceVolumeToggleTest.kt` (fixed via `mockkConstructor(ServiceNotificationController::class)` and removal of stray `import io.mockk.anyConstructed`).
+- **Verification Gates (Mode A — no keystore/Drive, no `assembleFDroidRelease`, `-PabiFilters=arm64-v8a`):**
+  - Forbidden path & manifest lock check: `exit 0` (`PASS` — zero edits to `core/smart/detection/**`, `build-logic/`, `gradle/libs.versions.toml`, `core/smart/database/**`, `core/common/backup/**`, `core/common/intents/**`, `smartautoclicker/proguard-rules.pro`, `.github/workflows/`, or `libs.kotlin.reflect`; zero raster assets; zero `ChoiceDialog`/`DialogScaffold`/`AlertDialogContent` inside `verticalScroll`).
+  - `python3 scripts/static_gate.py --mode strict --cpp-unlocked`: `exit 0`, `RESULT: PASS` (`agents-budget` `44/150` lines / `7406/24576` bytes, `cpp-lock` explicitly unlocked, `schema-lock` `DATABASE_VERSION=29`, `app-id-lock` `"com.buzbuz.smartautoclicker"`, `conscrypt-version` `2.10.0`, `secret-hygiene` `0`, `r8-callable-ref` `0`).
+  - XML validation (`feature/backup` 14 EN/AR pairs, `feature/launcher` 44 EN/AR pairs, `accessibilityservice.xml`): `exit 0`, `PASS` (`0` duplicates, `0` placeholder mismatches, all EN `translatable="false"`, all AR `tools:ignore="ExtraTranslation"`).
+  - Compile-first (`compileFDroidDebugKotlin` on all 5 modules): `exit 0`, `PASS`.
+  - Unit tests (`testFDroidDebugUnitTest`): `exit 0`, **`39` suites / `511` tests / `0` failures / `0` errors / `0` skipped**:
+    - `core/common/adb-auth`: `7` suites, `70` tests, `0` fail, `0` err, `0` skip
+    - `core/common/settings`: `4` suites, `60` tests, `0` fail, `0` err, `0` skip
+    - `feature/backup`: `6` suites, `72` tests, `0` fail, `0` err, `0` skip
+    - `feature/launcher`: `18` suites, `244` tests, `0` fail, `0` err, `0` skip
+    - `smartautoclicker`: `4` suites, `65` tests, `0` fail, `0` err, `0` skip
+  - Lint (`lintFDroidDebug`): `exit 0`, `0` errors, `0` `MissingTranslation`, `0` `ExtraTranslation`:
+    - `core/common/adb-auth`: `0` errors, `5` pre-existing warnings (`InlinedApi`/`TrustAllX509TrustManager`)
+    - `feature/backup`: `0` errors, `0` warnings
+    - `feature/launcher`: `0` errors, `5` warnings (`2` `PluralsCandidate` + `3` transitive `TrustAllX509TrustManager`)
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429`; `@verifier` used a temporary `/tmp/maven-mirror.init.gradle` redirecting Maven Central to Google's mirror (`https://maven-central.storage-download.googleapis.com/maven2/`), confirmed deleted afterward.
+- **Next Step (Mode A):**
+  - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and verify `static_gate.py --mode strict --cpp-unlocked --apk`, before starting Phase 7 (`:core:common:ai-agent`).
+

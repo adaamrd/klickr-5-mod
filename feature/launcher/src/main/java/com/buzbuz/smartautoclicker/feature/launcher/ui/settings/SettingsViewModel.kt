@@ -36,6 +36,11 @@ import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProCheckState
@@ -84,6 +89,17 @@ class SettingsViewModel @Inject constructor(
     private val autoAccessibilityActionState: MutableStateFlow<AutoAccessibilityActionState> =
         MutableStateFlow(AutoAccessibilityActionState())
 
+    private val latestHumanizerProfile: MutableStateFlow<HumanizerProfile> =
+        MutableStateFlow(HumanizerProfile())
+    private val latestTouchGracePauseSettings: MutableStateFlow<TouchGracePauseSettings> =
+        MutableStateFlow(TouchGracePauseSettings())
+    private val latestFreezeWatchdogSettings: MutableStateFlow<FreezeWatchdogSettings> =
+        MutableStateFlow(FreezeWatchdogSettings())
+    private val latestStepConfirmSettings: MutableStateFlow<StepConfirmSettings> =
+        MutableStateFlow(StepConfirmSettings())
+    private val latestSafetyGuardSettings: MutableStateFlow<SafetyGuardSettings> =
+        MutableStateFlow(SafetyGuardSettings())
+
     private val switches: Flow<List<SettingsUiState.Switch>> =
         combine(
             SettingsSwitch.entries
@@ -119,6 +135,33 @@ class SettingsViewModel @Inject constructor(
             )
         }
 
+    private val engineReliabilityUiState: Flow<EngineReliabilityUiState> =
+        combine(
+            combine(
+                settingsRepository.isAdaptiveFpsEnabledFlow,
+                settingsRepository.humanizerProfileFlow,
+                settingsRepository.touchGracePauseSettingsFlow,
+            ) { adaptiveFpsEnabled, humanizer, touchGracePause ->
+                Triple(adaptiveFpsEnabled, humanizer, touchGracePause)
+            },
+            combine(
+                settingsRepository.freezeWatchdogSettingsFlow,
+                settingsRepository.stepConfirmSettingsFlow,
+                settingsRepository.safetyGuardSettingsFlow,
+            ) { freezeWatchdog, stepConfirm, safetyGuard ->
+                Triple(freezeWatchdog, stepConfirm, safetyGuard)
+            },
+        ) { (adaptiveFpsEnabled, humanizer, touchGracePause), (freezeWatchdog, stepConfirm, safetyGuard) ->
+            EngineReliabilityUiState(
+                isAdaptiveFpsEnabled = adaptiveFpsEnabled,
+                humanizer = humanizer,
+                touchGracePause = touchGracePause,
+                freezeWatchdog = freezeWatchdog,
+                stepConfirm = stepConfirm,
+                safetyGuard = safetyGuard,
+            )
+        }
+
     init {
         viewModelScope.launch {
             revenueRepository.proStatus.collect { status -> proCheck.update { check -> check.resetFor(status) } }
@@ -130,6 +173,21 @@ class SettingsViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            settingsRepository.humanizerProfileFlow.collect { latestHumanizerProfile.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepository.touchGracePauseSettingsFlow.collect { latestTouchGracePauseSettings.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepository.freezeWatchdogSettingsFlow.collect { latestFreezeWatchdogSettings.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepository.stepConfirmSettingsFlow.collect { latestStepConfirmSettings.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepository.safetyGuardSettingsFlow.collect { latestSafetyGuardSettings.value = it }
+        }
     }
 
     /** Null until the settings are loaded. */
@@ -139,8 +197,10 @@ class SettingsViewModel @Inject constructor(
             revenueRepository.isPrivacySettingRequired,
             proField,
             missingPermissionsCount,
-            autoAccessibilityUiState,
-        ) { switchItems, isPrivacySettingRequired, pro, missingPermissions, autoAccessibility ->
+            combine(autoAccessibilityUiState, engineReliabilityUiState) { autoAccessibility, engineReliability ->
+                autoAccessibility to engineReliability
+            },
+        ) { switchItems, isPrivacySettingRequired, pro, missingPermissions, (autoAccessibility, engineReliability) ->
             SettingsUiState(
                 switches = switchItems,
                 showPrivacySettings = isPrivacySettingRequired,
@@ -148,6 +208,7 @@ class SettingsViewModel @Inject constructor(
                 missingPermissionsCount = missingPermissions,
                 appVersion = appVersion,
                 autoAccessibility = autoAccessibility,
+                engineReliability = engineReliability,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -171,6 +232,111 @@ class SettingsViewModel @Inject constructor(
         if (enabled) {
             reconnectAccessibilityNow()
         }
+    }
+
+    fun toggleAdaptiveFps() {
+        settingsRepository.toggleAdaptiveFps()
+    }
+
+    fun setHumanizerEnabled(enabled: Boolean) {
+        updateHumanizerProfile { it.copy(enabled = enabled) }
+    }
+
+    fun setHumanizerPositionOffset(raw: String) {
+        val value = parseClampedInt(raw, HUMANIZER_POS_OFFSET_MIN, HUMANIZER_POS_OFFSET_MAX) ?: return
+        updateHumanizerProfile { it.copy(positionOffsetPx = value) }
+    }
+
+    fun setHumanizerDurationJitter(raw: String) {
+        val value = parseClampedInt(raw, HUMANIZER_DURATION_JITTER_MIN, HUMANIZER_DURATION_JITTER_MAX) ?: return
+        updateHumanizerProfile { it.copy(durationJitterPercent = value) }
+    }
+
+    fun setHumanizerPauseJitter(raw: String) {
+        val value = parseClampedInt(raw, HUMANIZER_PAUSE_JITTER_MIN, HUMANIZER_PAUSE_JITTER_MAX) ?: return
+        updateHumanizerProfile { it.copy(pauseJitterPercent = value) }
+    }
+
+    fun setHumanizerBezierEnabled(enabled: Boolean) {
+        updateHumanizerProfile { it.copy(bezierEnabled = enabled) }
+    }
+
+    fun setTouchGracePauseEnabled(enabled: Boolean) {
+        updateTouchGracePauseSettings { it.copy(enabled = enabled) }
+    }
+
+    fun setTouchGracePauseDurationMs(raw: String) {
+        val value = parseClampedLong(raw, TOUCH_GRACE_PAUSE_MIN_MS, TOUCH_GRACE_PAUSE_MAX_MS) ?: return
+        updateTouchGracePauseSettings { it.copy(pauseDurationMs = value) }
+    }
+
+    fun setFreezeWatchdogEnabled(enabled: Boolean) {
+        updateFreezeWatchdogSettings { it.copy(enabled = enabled) }
+    }
+
+    fun setFreezeWatchdogTimeoutSeconds(raw: String) {
+        val value = parseClampedInt(raw, FREEZE_WATCHDOG_TIMEOUT_MIN_SEC, FREEZE_WATCHDOG_TIMEOUT_MAX_SEC) ?: return
+        updateFreezeWatchdogSettings { it.copy(timeoutSeconds = value) }
+    }
+
+    fun setFreezeWatchdogPauseOnFreeze(pauseOnFreeze: Boolean) {
+        updateFreezeWatchdogSettings { it.copy(pauseOnFreeze = pauseOnFreeze) }
+    }
+
+    fun setStepConfirmEnabled(enabled: Boolean) {
+        updateStepConfirmSettings { it.copy(enabled = enabled) }
+    }
+
+    fun setStepConfirmMaxWaitMs(raw: String) {
+        val value = parseClampedLong(raw, STEP_CONFIRM_MAX_WAIT_MIN_MS, STEP_CONFIRM_MAX_WAIT_MAX_MS) ?: return
+        updateStepConfirmSettings { it.copy(maxWaitMs = value) }
+    }
+
+    fun setSafetyGuardEnabled(enabled: Boolean) {
+        updateSafetyGuardSettings { it.copy(enabled = enabled) }
+    }
+
+    fun setSafetyGuardWatchedCounterName(raw: String) {
+        updateSafetyGuardSettings { it.copy(watchedCounterName = raw.trim()) }
+    }
+
+    fun setSafetyGuardMaxCounterValue(raw: String) {
+        val value = parseNonNegativeFiniteDouble(raw) ?: return
+        updateSafetyGuardSettings { it.copy(maxCounterValue = value) }
+    }
+
+    fun setSafetyGuardStopOnCap(stopOnCap: Boolean) {
+        updateSafetyGuardSettings { it.copy(stopOnCap = stopOnCap) }
+    }
+
+    private fun updateHumanizerProfile(transform: (HumanizerProfile) -> HumanizerProfile) {
+        val updated = transform(latestHumanizerProfile.value)
+        latestHumanizerProfile.value = updated
+        settingsRepository.setHumanizerProfile(updated)
+    }
+
+    private fun updateTouchGracePauseSettings(transform: (TouchGracePauseSettings) -> TouchGracePauseSettings) {
+        val updated = transform(latestTouchGracePauseSettings.value)
+        latestTouchGracePauseSettings.value = updated
+        settingsRepository.setTouchGracePauseSettings(updated)
+    }
+
+    private fun updateFreezeWatchdogSettings(transform: (FreezeWatchdogSettings) -> FreezeWatchdogSettings) {
+        val updated = transform(latestFreezeWatchdogSettings.value)
+        latestFreezeWatchdogSettings.value = updated
+        settingsRepository.setFreezeWatchdogSettings(updated)
+    }
+
+    private fun updateStepConfirmSettings(transform: (StepConfirmSettings) -> StepConfirmSettings) {
+        val updated = transform(latestStepConfirmSettings.value)
+        latestStepConfirmSettings.value = updated
+        settingsRepository.setStepConfirmSettings(updated)
+    }
+
+    private fun updateSafetyGuardSettings(transform: (SafetyGuardSettings) -> SafetyGuardSettings) {
+        val updated = transform(latestSafetyGuardSettings.value)
+        latestSafetyGuardSettings.value = updated
+        settingsRepository.setSafetyGuardSettings(updated)
     }
 
     fun reconnectAccessibilityNow() {
@@ -515,6 +681,31 @@ private data class AutoAccessibilityActionState(
 )
 
 private const val PAIRING_CODE_LENGTH = 6
+
+internal const val HUMANIZER_POS_OFFSET_MIN = 0
+internal const val HUMANIZER_POS_OFFSET_MAX = 64
+internal const val HUMANIZER_DURATION_JITTER_MIN = 0
+internal const val HUMANIZER_DURATION_JITTER_MAX = 100
+internal const val HUMANIZER_PAUSE_JITTER_MIN = 0
+internal const val HUMANIZER_PAUSE_JITTER_MAX = 100
+internal const val TOUCH_GRACE_PAUSE_MIN_MS = 500L
+internal const val TOUCH_GRACE_PAUSE_MAX_MS = 10_000L
+internal const val FREEZE_WATCHDOG_TIMEOUT_MIN_SEC = 5
+internal const val FREEZE_WATCHDOG_TIMEOUT_MAX_SEC = 600
+internal const val STEP_CONFIRM_MAX_WAIT_MIN_MS = 250L
+internal const val STEP_CONFIRM_MAX_WAIT_MAX_MS = 30_000L
+
+private fun parseClampedInt(raw: String, min: Int, max: Int): Int? =
+    raw.trim().toIntOrNull()?.coerceIn(min, max)
+
+private fun parseClampedLong(raw: String, min: Long, max: Long): Long? =
+    raw.trim().toLongOrNull()?.coerceIn(min, max)
+
+private fun parseNonNegativeFiniteDouble(raw: String): Double? {
+    val parsed = raw.trim().toDoubleOrNull() ?: return null
+    if (!parsed.isFinite()) return null
+    return if (parsed <= 0.0) 0.0 else parsed
+}
 
 /**
  * The last "check again" request.

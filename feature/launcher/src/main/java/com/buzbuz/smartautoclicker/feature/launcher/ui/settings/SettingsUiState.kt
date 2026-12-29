@@ -20,6 +20,11 @@ import androidx.annotation.StringRes
 
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiState
 
@@ -36,6 +41,8 @@ data class SettingsUiState(
     val appVersion: String,
     /** State of the Auto-Enable Accessibility & Advanced Binding section. */
     val autoAccessibility: AutoAccessibilityUiState = AutoAccessibilityUiState(),
+    /** State of the Engine & Reliability section. */
+    val engineReliability: EngineReliabilityUiState = EngineReliabilityUiState(),
 ) {
 
     data class Switch(
@@ -57,6 +64,16 @@ data class AutoAccessibilityUiState(
     val combinedAdbCommands: String
         get() = adbCommands.joinToString(separator = "\n") { it.command }
 }
+
+/** State of the Engine & Reliability settings section. */
+data class EngineReliabilityUiState(
+    val isAdaptiveFpsEnabled: Boolean = true,
+    val humanizer: HumanizerProfile = HumanizerProfile(),
+    val touchGracePause: TouchGracePauseSettings = TouchGracePauseSettings(),
+    val freezeWatchdog: FreezeWatchdogSettings = FreezeWatchdogSettings(),
+    val stepConfirm: StepConfirmSettings = StepConfirmSettings(),
+    val safetyGuard: SafetyGuardSettings = SafetyGuardSettings(),
+)
 
 data class AdbGrantCommand(
     @param:StringRes val labelRes: Int,

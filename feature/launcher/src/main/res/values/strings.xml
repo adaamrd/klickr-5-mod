@@ -197,4 +197,46 @@
     <string name="message_empty_filtered_scenarios" translatable="false">No scenarios match the selected filter.</string>
     <string name="button_clear_scenario_filters" translatable="false">Clear filters</string>
 
+    <!-- Engine & Reliability Settings (Wave 3B) -->
+    <string name="list_header_settings_engine_reliability" translatable="false">Engine &amp; Reliability</string>
+    <string name="desc_settings_engine_reliability" translatable="false">Changes (except Adaptive FPS) take effect on the next detection start.</string>
+    <string name="field_adaptive_fps_title" translatable="false">Adaptive FPS</string>
+    <string name="field_adaptive_fps_desc" translatable="false">Throttle frame capture when the screen is idle. Applies immediately.</string>
+    <string name="title_humanizer_settings" translatable="false">Humanizer</string>
+    <string name="field_humanizer_enabled_title" translatable="false">Enable Humanizer</string>
+    <string name="field_humanizer_randomize_note" translatable="false">Applies when a scenario\'s randomize option is enabled.</string>
+    <string name="label_humanizer_position_offset" translatable="false">Position offset (px)</string>
+    <string name="label_humanizer_duration_jitter" translatable="false">Duration jitter (%)</string>
+    <string name="label_humanizer_pause_jitter" translatable="false">Pause jitter (%)</string>
+    <string name="field_humanizer_bezier_title" translatable="false">Bézier curve swipes</string>
+    <string name="field_humanizer_bezier_desc" translatable="false">Curve swipe paths slightly to feel more natural.</string>
+    <string name="title_touch_grace_pause_settings" translatable="false">Touch Grace Pause</string>
+    <string name="field_touch_grace_pause_enabled_title" translatable="false">Enable Touch Grace Pause</string>
+    <string name="field_touch_grace_pause_enabled_desc" translatable="false">Briefly pause automation after genuine user touches.</string>
+    <string name="label_touch_grace_pause_duration" translatable="false">Pause duration (ms)</string>
+    <string name="title_freeze_watchdog_settings" translatable="false">Freeze Watchdog</string>
+    <string name="field_freeze_watchdog_enabled_title" translatable="false">Enable Freeze Watchdog</string>
+    <string name="field_freeze_watchdog_enabled_desc" translatable="false">Detect stalled screen frames during detection.</string>
+    <string name="label_freeze_watchdog_timeout" translatable="false">Freeze timeout (s)</string>
+    <string name="field_freeze_watchdog_pause_on_freeze_title" translatable="false">Pause on freeze</string>
+    <string name="field_freeze_watchdog_pause_on_freeze_desc" translatable="false">Pause automation when a freeze timeout is reached.</string>
+    <string name="title_step_confirm_settings" translatable="false">Step-Confirm</string>
+    <string name="field_step_confirm_enabled_title" translatable="false">Enable Step-Confirm</string>
+    <string name="field_step_confirm_enabled_desc" translatable="false">Wait for matched screen conditions to clear before continuing.</string>
+    <string name="label_step_confirm_max_wait" translatable="false">Max wait (ms)</string>
+    <string name="title_safety_guard_settings" translatable="false">Safety / Coin-Guard</string>
+    <string name="field_safety_guard_enabled_title" translatable="false">Enable Safety / Coin-Guard</string>
+    <string name="field_safety_guard_enabled_desc" translatable="false">Guard against runaway loops or spending by capping a counter.</string>
+    <string name="label_safety_guard_counter_name" translatable="false">Watched counter name</string>
+    <string name="helper_safety_guard_counter_name" translatable="false">Exact counter name to monitor.</string>
+    <string name="label_safety_guard_max_value" translatable="false">Max counter value</string>
+    <string name="helper_safety_guard_max_value" translatable="false">Must be 0 or greater.</string>
+    <string name="field_safety_guard_stop_on_cap_title" translatable="false">Stop on cap</string>
+    <string name="field_safety_guard_stop_on_cap_desc" translatable="false">Stop automation when the counter reaches the cap.</string>
+    <string name="helper_range_int" translatable="false">Range: %1$d–%2$d</string>
+    <string name="error_range_int" translatable="false">Enter a whole number (%1$d–%2$d)</string>
+    <string name="helper_range_long" translatable="false">Range: %1$d–%2$d</string>
+    <string name="error_range_long" translatable="false">Enter a whole number (%1$d–%2$d)</string>
+    <string name="error_non_negative_decimal" translatable="false">Enter a valid number ≥ 0</string>
+
 </resources>

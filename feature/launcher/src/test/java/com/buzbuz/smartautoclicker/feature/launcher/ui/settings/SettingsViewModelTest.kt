@@ -36,6 +36,11 @@ import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProDiagnosti
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProPurchase
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermission
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionState
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionsUseCase
@@ -81,6 +86,12 @@ class SettingsViewModelTest {
     private val legacyNotificationUiFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
     private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
+    private val adaptiveFpsEnabledFlow = MutableStateFlow(true)
+    private val humanizerProfileFlow = MutableStateFlow(HumanizerProfile())
+    private val touchGracePauseSettingsFlow = MutableStateFlow(TouchGracePauseSettings())
+    private val freezeWatchdogSettingsFlow = MutableStateFlow(FreezeWatchdogSettings())
+    private val stepConfirmSettingsFlow = MutableStateFlow(StepConfirmSettings())
+    private val safetyGuardSettingsFlow = MutableStateFlow(SafetyGuardSettings())
     private val shizukuStatusFlow = MutableStateFlow(ShizukuStatus.NOT_INSTALLED)
     private val wirelessStateFlow = MutableStateFlow<WirelessPairingState>(WirelessPairingState.Idle)
     private val privacySettingRequiredFlow = MutableStateFlow(false)
@@ -113,6 +124,12 @@ class SettingsViewModelTest {
         every { mockSettingsRepository.isInputBlockWorkaroundEnabledFlow } returns inputBlockWorkaroundFlow
         every { mockSettingsRepository.isAutoAccessibilityEnabledFlow } returns autoAccessibilityEnabledFlow
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } answers { autoAccessibilityEnabledFlow.value }
+        every { mockSettingsRepository.isAdaptiveFpsEnabledFlow } returns adaptiveFpsEnabledFlow
+        every { mockSettingsRepository.humanizerProfileFlow } returns humanizerProfileFlow
+        every { mockSettingsRepository.touchGracePauseSettingsFlow } returns touchGracePauseSettingsFlow
+        every { mockSettingsRepository.freezeWatchdogSettingsFlow } returns freezeWatchdogSettingsFlow
+        every { mockSettingsRepository.stepConfirmSettingsFlow } returns stepConfirmSettingsFlow
+        every { mockSettingsRepository.safetyGuardSettingsFlow } returns safetyGuardSettingsFlow
         every { mockShizukuGranter.status } returns shizukuStatusFlow
         every { mockShizukuGranter.refreshStatus() } answers { shizukuStatusFlow.value }
         every { mockWirelessGranter.state } returns wirelessStateFlow
@@ -549,6 +566,255 @@ class SettingsViewModelTest {
         verify(exactly = 1) { mockWirelessGranter.openNotificationSettings() }
         coVerify(exactly = 1) { mockWirelessGranter.grantWithPairedConnection() }
         verify(exactly = 1) { mockWirelessGranter.resetState() }
+    }
+
+    @Test
+    fun `engineReliability uiState reflects all 6 Wave 3A settings flows`() = runTest {
+        val customHumanizer = HumanizerProfile(
+            enabled = true,
+            positionOffsetPx = 20,
+            durationJitterPercent = 30,
+            pauseJitterPercent = 40,
+            bezierEnabled = false,
+            bezierCurvatureRatio = 0.25f,
+        )
+        val customTouchGrace = TouchGracePauseSettings(enabled = true, pauseDurationMs = 4_000L)
+        val customWatchdog = FreezeWatchdogSettings(
+            enabled = true,
+            timeoutSeconds = 120,
+            recoveryGroupId = 77L,
+            pauseOnFreeze = false,
+        )
+        val customStepConfirm = StepConfirmSettings(enabled = true, maxWaitMs = 5_000L)
+        val customSafetyGuard = SafetyGuardSettings(
+            enabled = true,
+            watchedCounterName = "Coins",
+            maxCounterValue = 2_500.5,
+            stopOnCap = false,
+        )
+
+        collectUiState()
+        adaptiveFpsEnabledFlow.value = false
+        humanizerProfileFlow.value = customHumanizer
+        touchGracePauseSettingsFlow.value = customTouchGrace
+        freezeWatchdogSettingsFlow.value = customWatchdog
+        stepConfirmSettingsFlow.value = customStepConfirm
+        safetyGuardSettingsFlow.value = customSafetyGuard
+
+        assertEquals(
+            EngineReliabilityUiState(
+                isAdaptiveFpsEnabled = false,
+                humanizer = customHumanizer,
+                touchGracePause = customTouchGrace,
+                freezeWatchdog = customWatchdog,
+                stepConfirm = customStepConfirm,
+                safetyGuard = customSafetyGuard,
+            ),
+            requireUiState().engineReliability,
+        )
+    }
+
+    @Test
+    fun `toggleAdaptiveFps delegates to settingsRepository`() {
+        viewModel.toggleAdaptiveFps()
+
+        verify(exactly = 1) { mockSettingsRepository.toggleAdaptiveFps() }
+    }
+
+    @Test
+    fun `humanizer updates clamp ranges ignore invalid inputs and preserve bezierCurvatureRatio`() {
+        humanizerProfileFlow.value = HumanizerProfile(
+            enabled = false,
+            positionOffsetPx = 12,
+            durationJitterPercent = 15,
+            pauseJitterPercent = 20,
+            bezierEnabled = true,
+            bezierCurvatureRatio = 0.25f,
+        )
+
+        viewModel.setHumanizerPositionOffset("")
+        viewModel.setHumanizerPositionOffset("abc")
+        viewModel.setHumanizerPositionOffset(".")
+        viewModel.setHumanizerDurationJitter("12.5")
+        viewModel.setHumanizerPauseJitter("999999999999999999999999")
+        verify(exactly = 0) { mockSettingsRepository.setHumanizerProfile(any()) }
+
+        viewModel.setHumanizerEnabled(true)
+        viewModel.setHumanizerPositionOffset("999")
+        viewModel.setHumanizerDurationJitter("-10")
+        viewModel.setHumanizerPauseJitter("150")
+        viewModel.setHumanizerBezierEnabled(false)
+
+        verify(exactly = 1) {
+            mockSettingsRepository.setHumanizerProfile(
+                HumanizerProfile(
+                    enabled = true,
+                    positionOffsetPx = 64,
+                    durationJitterPercent = 0,
+                    pauseJitterPercent = 100,
+                    bezierEnabled = false,
+                    bezierCurvatureRatio = 0.25f,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `touch grace pause toggles clamps duration and ignores invalid inputs`() {
+        touchGracePauseSettingsFlow.value = TouchGracePauseSettings(enabled = false, pauseDurationMs = 2_500L)
+
+        viewModel.setTouchGracePauseDurationMs("")
+        viewModel.setTouchGracePauseDurationMs("abc")
+        viewModel.setTouchGracePauseDurationMs(".")
+        viewModel.setTouchGracePauseDurationMs("999999999999999999999999")
+        verify(exactly = 0) { mockSettingsRepository.setTouchGracePauseSettings(any()) }
+
+        viewModel.setTouchGracePauseEnabled(true)
+        viewModel.setTouchGracePauseDurationMs("100")
+        verify(exactly = 1) {
+            mockSettingsRepository.setTouchGracePauseSettings(
+                TouchGracePauseSettings(enabled = true, pauseDurationMs = 500L)
+            )
+        }
+
+        viewModel.setTouchGracePauseDurationMs("50000")
+        verify(exactly = 1) {
+            mockSettingsRepository.setTouchGracePauseSettings(
+                TouchGracePauseSettings(enabled = true, pauseDurationMs = 10_000L)
+            )
+        }
+    }
+
+    @Test
+    fun `freeze watchdog updates clamp timeout ignore invalid inputs and preserve recoveryGroupId`() {
+        freezeWatchdogSettingsFlow.value = FreezeWatchdogSettings(
+            enabled = false,
+            timeoutSeconds = 45,
+            recoveryGroupId = 99L,
+            pauseOnFreeze = true,
+        )
+
+        viewModel.setFreezeWatchdogTimeoutSeconds("")
+        viewModel.setFreezeWatchdogTimeoutSeconds("abc")
+        viewModel.setFreezeWatchdogTimeoutSeconds(".")
+        viewModel.setFreezeWatchdogTimeoutSeconds("999999999999999999999999")
+        verify(exactly = 0) { mockSettingsRepository.setFreezeWatchdogSettings(any()) }
+
+        viewModel.setFreezeWatchdogEnabled(true)
+        viewModel.setFreezeWatchdogTimeoutSeconds("1")
+        viewModel.setFreezeWatchdogPauseOnFreeze(false)
+        verify(exactly = 1) {
+            mockSettingsRepository.setFreezeWatchdogSettings(
+                FreezeWatchdogSettings(
+                    enabled = true,
+                    timeoutSeconds = 5,
+                    recoveryGroupId = 99L,
+                    pauseOnFreeze = false,
+                )
+            )
+        }
+
+        viewModel.setFreezeWatchdogTimeoutSeconds("900")
+        verify(exactly = 1) {
+            mockSettingsRepository.setFreezeWatchdogSettings(
+                FreezeWatchdogSettings(
+                    enabled = true,
+                    timeoutSeconds = 600,
+                    recoveryGroupId = 99L,
+                    pauseOnFreeze = false,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `step confirm toggles clamps maxWaitMs and ignores invalid inputs`() {
+        stepConfirmSettingsFlow.value = StepConfirmSettings(enabled = false, maxWaitMs = 3_000L)
+
+        viewModel.setStepConfirmMaxWaitMs("")
+        viewModel.setStepConfirmMaxWaitMs("abc")
+        viewModel.setStepConfirmMaxWaitMs(".")
+        viewModel.setStepConfirmMaxWaitMs("999999999999999999999999")
+        verify(exactly = 0) { mockSettingsRepository.setStepConfirmSettings(any()) }
+
+        viewModel.setStepConfirmEnabled(true)
+        viewModel.setStepConfirmMaxWaitMs("50")
+        verify(exactly = 1) {
+            mockSettingsRepository.setStepConfirmSettings(
+                StepConfirmSettings(enabled = true, maxWaitMs = 250L)
+            )
+        }
+
+        viewModel.setStepConfirmMaxWaitMs("99999")
+        verify(exactly = 1) {
+            mockSettingsRepository.setStepConfirmSettings(
+                StepConfirmSettings(enabled = true, maxWaitMs = 30_000L)
+            )
+        }
+    }
+
+    @Test
+    fun `safety guard trims counter name clamps negative maxCounterValue and ignores invalid decimals`() {
+        safetyGuardSettingsFlow.value = SafetyGuardSettings(
+            enabled = false,
+            watchedCounterName = "",
+            maxCounterValue = 100.0,
+            stopOnCap = true,
+        )
+
+        viewModel.setSafetyGuardMaxCounterValue("")
+        viewModel.setSafetyGuardMaxCounterValue("abc")
+        viewModel.setSafetyGuardMaxCounterValue(".")
+        viewModel.setSafetyGuardMaxCounterValue("NaN")
+        viewModel.setSafetyGuardMaxCounterValue("Infinity")
+        viewModel.setSafetyGuardMaxCounterValue("-Infinity")
+        viewModel.setSafetyGuardMaxCounterValue("1e309")
+        verify(exactly = 0) { mockSettingsRepository.setSafetyGuardSettings(any()) }
+
+        viewModel.setSafetyGuardEnabled(true)
+        viewModel.setSafetyGuardWatchedCounterName("  Coins Spent  ")
+        viewModel.setSafetyGuardMaxCounterValue("-50.5")
+        viewModel.setSafetyGuardStopOnCap(false)
+        verify(exactly = 1) {
+            mockSettingsRepository.setSafetyGuardSettings(
+                SafetyGuardSettings(
+                    enabled = true,
+                    watchedCounterName = "Coins Spent",
+                    maxCounterValue = 0.0,
+                    stopOnCap = false,
+                )
+            )
+        }
+
+        viewModel.setSafetyGuardMaxCounterValue("1234.5")
+        verify(exactly = 1) {
+            mockSettingsRepository.setSafetyGuardSettings(
+                SafetyGuardSettings(
+                    enabled = true,
+                    watchedCounterName = "Coins Spent",
+                    maxCounterValue = 1234.5,
+                    stopOnCap = false,
+                )
+            )
+        }
+
+        val normalizedZeroSlot = mutableListOf<SafetyGuardSettings>()
+        viewModel.setSafetyGuardMaxCounterValue("-0.0")
+        verify(exactly = 2) {
+            mockSettingsRepository.setSafetyGuardSettings(
+                match {
+                    val matches = it == SafetyGuardSettings(
+                        enabled = true,
+                        watchedCounterName = "Coins Spent",
+                        maxCounterValue = 0.0,
+                        stopOnCap = false,
+                    )
+                    if (matches) normalizedZeroSlot.add(it)
+                    matches
+                }
+            )
+        }
+        assertEquals(0.0.toRawBits(), normalizedZeroSlot.last().maxCounterValue.toRawBits())
     }
 
     private fun createViewModel(): SettingsViewModel =

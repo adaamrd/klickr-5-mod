@@ -24,6 +24,12 @@
 using namespace smartautoclicker;
 
 bool TextDetector::init(const std::string& modelPath) {
+    ncnnDetector->opt.num_threads = 2;
+    ncnnDetector->opt.use_packing_layout = true;
+    ncnnDetector->opt.lightmode = true;
+    ncnnDetector->opt.use_fp16_packed = true;
+    ncnnDetector->opt.use_fp16_storage = true;
+    ncnnDetector->opt.use_fp16_arithmetic = true;
 
     std::string paramPath = modelPath + "/det.ncnn.param";
     std::string binPath = modelPath + "/det.ncnn.bin";

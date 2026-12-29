@@ -22,9 +22,12 @@
 using namespace smartautoclicker;
 
 bool AlphabetRecognizer::loadModel(const std::string& modelId, const std::string& modelPath) {
-    ncnnRecognizer->opt.num_threads = 1;
+    ncnnRecognizer->opt.num_threads = 2;
     ncnnRecognizer->opt.use_packing_layout = true;
     ncnnRecognizer->opt.lightmode = true;
+    ncnnRecognizer->opt.use_fp16_packed = true;
+    ncnnRecognizer->opt.use_fp16_storage = true;
+    ncnnRecognizer->opt.use_fp16_arithmetic = true;
     modelIdentifier = modelId;
 
     if (!loadModelParams(modelPath) || !loadDictionary(modelPath + "/dict.txt")) {

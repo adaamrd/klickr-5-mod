@@ -25,6 +25,8 @@ Load ONLY the skill matching your current slice; rely on `Android CLI` for gener
 3. `klickr-overlay-and-m3-ui` — Phase 3 UI (`S3.4–S3.6`): Landscape Horizontal Pill, collapsible `Mini-HUD`, touch-through `LiveDebuggingPanel` (`#944`), Quick Group Switcher, Ring-Buffer log, Launcher/Backup M3 polish.
 4. `klickr-kotlin-engine-efootball` — Phase 3 Engine (`S3.1–S3.3`): `frameGenerationId` dirty-check, `ScalingManager` 16/64 align, `Adaptive FPS`, `Humanizer`, `UserTouchWatcher` Grace Pause (`ownGestureWindow`), `Freeze Watchdog`, `Coin-Guard`, `Step-Confirm`, `Persistent Counters`.
 5. `klickr-native-cpp-turbo` — Phase 4 ONLY (locked until `CPP_LOCK=UNLOCKED`): OpenCV `4.14.0`, NCNN `20261020`, `NEON/FP16/OpenMP` (`INT8=OFF`), `DT_NEEDED`/`libomp.so` audit, HSV ROI, Digits-Only OCR.
+6. `klickr-power-automation-p6` — Phase 6 (`S6.1–S6.5`, Kotlin-only): `PROJECT_MEDIA`, `canTakeScreenshot`, `settings.json` + direct JSON import + AI schema copy, Multi-User Shizuku Sync (`User 0` -> secondary spaces), Volume-Down toggle, `Humanizer` presets, collapsible Engine cards, `Persistent Counters`/`recoveryGroupId` UI, contrast & BiDi fixes.
+7. `klickr-ai-agent-p7` — Phase 7 (`S7.1–S7.4`, Kotlin-only): `:core:common:ai-agent` (zero native `.so`), silent `takeScreenshot()`, `UI-Tree` offline routines, `Set-of-Mark`, BYOK `OpenAI/Gemini/Termux` HTTP API, `Snapshot-to-Scenario`, loopback bridge + `ADB Broadcast`, floating Agent overlay.
 
 ## 4. `/swarm`, Model Routing & Build-Speed Rules
 - **`Single-Gradle-Owner`:** ONLY the designated **Verifier (`Hydrogen xhigh`)** may invoke `./gradlew`. Builders MUST NEVER run `./gradlew` in parallel. (`gradle.properties` sets `-Xmx4096M`, `org.gradle.caching=true`, `org.gradle.parallel=true`, `org.gradle.workers.max=2`.)

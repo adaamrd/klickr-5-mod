@@ -215,10 +215,10 @@
     <string name="wireless_state_connecting_endpoint" tools:ignore="ExtraTranslation">جارٍ الاتصال بـ %1$s:%2$d…</string>
     <string name="wireless_state_granting" tools:ignore="ExtraTranslation">جارٍ تنفيذ أوامر منح الأذونات…</string>
     <string name="wireless_state_succeeded" tools:ignore="ExtraTranslation">تم منح الأذونات عبر تصحيح الأخطاء اللاسلكي.</string>
-    <string name="button_wireless_start" tools:ignore="ExtraTranslation">بدء الإقران اللاسلكي</string>
+    <string name="button_wireless_start" tools:ignore="ExtraTranslation">بدء الإقران</string>
     <string name="button_wireless_stop" tools:ignore="ExtraTranslation">إيقاف</string>
-    <string name="button_wireless_open_settings" tools:ignore="ExtraTranslation">فتح تصحيح الأخطاء اللاسلكي</string>
-    <string name="button_wireless_grant_paired" tools:ignore="ExtraTranslation">منح (مقترن مسبقًا)</string>
+    <string name="button_wireless_open_settings" tools:ignore="ExtraTranslation">فتح الإعدادات</string>
+    <string name="button_wireless_grant_paired" tools:ignore="ExtraTranslation">منح (مقترن)</string>
     <string name="button_wireless_reset" tools:ignore="ExtraTranslation">إعادة تعيين</string>
     <string name="button_wireless_pair_and_grant" tools:ignore="ExtraTranslation">إقران ومنح</string>
     <string name="button_wireless_request_notifications" tools:ignore="ExtraTranslation">السماح بالإشعارات</string>

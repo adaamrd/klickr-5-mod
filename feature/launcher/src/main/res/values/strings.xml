@@ -171,10 +171,10 @@
     <string name="wireless_state_connecting_endpoint" translatable="false">Connecting to %1$s:%2$d…</string>
     <string name="wireless_state_granting" translatable="false">Running permission grant commands…</string>
     <string name="wireless_state_succeeded" translatable="false">Permissions granted via Wireless Debugging.</string>
-    <string name="button_wireless_start" translatable="false">Start Wireless Pairing</string>
+    <string name="button_wireless_start" translatable="false">Start Pairing</string>
     <string name="button_wireless_stop" translatable="false">Stop</string>
-    <string name="button_wireless_open_settings" translatable="false">Open Wireless Debugging</string>
-    <string name="button_wireless_grant_paired" translatable="false">Grant (Already Paired)</string>
+    <string name="button_wireless_open_settings" translatable="false">Open Settings</string>
+    <string name="button_wireless_grant_paired" translatable="false">Grant (Paired)</string>
     <string name="button_wireless_reset" translatable="false">Reset</string>
     <string name="button_wireless_pair_and_grant" translatable="false">Pair &amp; Grant</string>
     <string name="button_wireless_request_notifications" translatable="false">Allow Notifications</string>

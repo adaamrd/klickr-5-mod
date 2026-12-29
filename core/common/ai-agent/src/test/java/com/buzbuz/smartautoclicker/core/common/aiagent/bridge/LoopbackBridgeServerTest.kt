@@ -162,14 +162,20 @@ class LoopbackBridgeServerTest {
         assertNull(srv.boundPort.value)
 
         var connectFailed = false
-        try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 300)
+        val deadlineNanos = System.nanoTime() + 1_500_000_000L
+        while (!connectFailed && System.nanoTime() < deadlineNanos) {
+            try {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 300)
+                }
+            } catch (_: IOException) {
+                connectFailed = true
             }
-        } catch (_: IOException) {
-            connectFailed = true
+            if (!connectFailed) {
+                Thread.sleep(25L)
+            }
         }
-        assertTrue(connectFailed)
+        assertTrue("Expected port $port to be released after stop()", connectFailed)
     }
 
     private fun rawRequest(

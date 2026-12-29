@@ -24,6 +24,7 @@ import android.os.Build
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 
+import com.buzbuz.smartautoclicker.code.smart.detectionmodels.text.domain.OCRAlphabet
 import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.common.actions.AndroidActionExecutor
 import com.buzbuz.smartautoclicker.core.common.actions.model.ActionNotificationRequest
@@ -44,6 +45,7 @@ import com.buzbuz.smartautoclicker.core.domain.model.counter.CounterOperationVal
 import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventExecutionFlow
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventGroup
+import com.buzbuz.smartautoclicker.core.processing.data.processor.DEFAULT_OCR_MIN_INTERVAL_MS
 import com.buzbuz.smartautoclicker.core.processing.data.processor.ScenarioProcessor
 import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.FreezeWatchdog
 import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.SafetyGuard
@@ -628,6 +630,122 @@ class ScenarioProcessorReliabilityTests {
         processor.process(frame, frameGenerationId = 1L)
         assertFalse(processor.lastPassSkipped)
         verify(exactly = 2) { mockImageDetector.detectImage(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun ocrCache_stepConfirmGuard_clearsCacheAndNeverReadsStaleOcrHit() = runTest {
+        val frame1 = solidBitmap(Color.BLACK)
+        val frame2 = solidBitmap(Color.WHITE)
+        val textCondition = ScreenCondition.Text(
+            id = Identifier(databaseId = 31L),
+            eventId = Identifier(databaseId = 1L),
+            name = "Play",
+            threshold = 10,
+            shouldBeDetected = true,
+            priority = 0,
+            text = "PLAY",
+            detectionArea = TEST_AREA,
+            alphabet = OCRAlphabet.LATIN,
+        )
+        val event = newEvent(
+            id = 1L,
+            groupId = GROUP_1_ID,
+            conditions = listOf(textCondition),
+            actions = listOf(newClickAction(eventId = 1L)),
+        )
+
+        every { mockScalingManager.getScreenConditionScalingInfo(any()) } returns
+            ScreenConditionScalingInfo.Text(textCondition, TEST_AREA)
+        every { mockImageDetector.detectText(any(), any(), any(), any()) } returnsMany listOf(
+            DetectionResult(isDetected = true, confidenceRate = 0.95),
+            DetectionResult(isDetected = false, confidenceRate = 0.1),
+        )
+
+        val processor = ScenarioProcessor(
+            processingTag = "test",
+            imageDetector = mockImageDetector,
+            scalingManager = mockScalingManager,
+            randomize = false,
+            eventGroups = listOf(EventGroup(GROUP_1_ID, SCENARIO_ID, "Main", true, 0, listOf(event))),
+            counters = emptyList(),
+            androidExecutor = mockAndroidExecutor,
+            thirdPartyRepository = TestThirdPartyRepository,
+            bitmapSupplier = { _, _, _ -> null },
+            onStopRequested = {},
+            progressListener = mockProgressListener,
+            stepConfirmSettings = StepConfirmSettings(enabled = true, maxWaitMs = 500L),
+            latestFrameProvider = { frame2 },
+            nowMs = { fakeNowMs },
+        )
+
+        fakeNowMs = 1_000L
+        processor.process(frame1, frameGenerationId = 1L)
+
+        assertTrue(processor.lastPassExecutedAction)
+        verify(exactly = 2) { mockImageDetector.detectText(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun ocrCache_defaultProcessorThrottlesRepeatedOcrUntilExpiryOrReset() = runTest {
+        val frame = solidBitmap(Color.BLUE)
+        val textCondition = ScreenCondition.Text(
+            id = Identifier(databaseId = 32L),
+            eventId = Identifier(databaseId = 1L),
+            name = "Start",
+            threshold = 10,
+            shouldBeDetected = true,
+            priority = 0,
+            text = "START",
+            detectionArea = TEST_AREA,
+            alphabet = OCRAlphabet.LATIN,
+        )
+        val event = newEvent(id = 1L, groupId = GROUP_1_ID, conditions = listOf(textCondition))
+
+        every { mockScalingManager.getScreenConditionScalingInfo(any()) } returns
+            ScreenConditionScalingInfo.Text(textCondition, TEST_AREA)
+        every { mockImageDetector.detectText(any(), any(), any(), any()) } returns DetectionResult(isDetected = false)
+
+        val processor = ScenarioProcessor(
+            processingTag = "test",
+            imageDetector = mockImageDetector,
+            scalingManager = mockScalingManager,
+            randomize = false,
+            eventGroups = listOf(EventGroup(GROUP_1_ID, SCENARIO_ID, "Main", true, 0, listOf(event))),
+            counters = emptyList(),
+            androidExecutor = mockAndroidExecutor,
+            thirdPartyRepository = TestThirdPartyRepository,
+            bitmapSupplier = { _, _, _ -> null },
+            onStopRequested = {},
+            progressListener = mockProgressListener,
+            nowMs = { fakeNowMs },
+        )
+
+        // Pass 1: initial evaluation runs OCR.
+        fakeNowMs = 1_000L
+        processor.process(frame, frameGenerationId = 1L)
+        verify(exactly = 1) { mockImageDetector.detectText(any(), any(), any(), any()) }
+
+        // Pass 2: new frame generation within 500ms reuses cached OCR result.
+        fakeNowMs = 1_200L
+        processor.process(frame, frameGenerationId = 2L)
+        verify(exactly = 1) { mockImageDetector.detectText(any(), any(), any(), any()) }
+
+        // Pass 3: interval expired -> recomputes OCR.
+        fakeNowMs = 1_000L + DEFAULT_OCR_MIN_INTERVAL_MS
+        processor.process(frame, frameGenerationId = 3L)
+        verify(exactly = 2) { mockImageDetector.detectText(any(), any(), any(), any()) }
+
+        // Pass 4: resetReliabilityState clears cache even within interval.
+        processor.resetReliabilityState()
+        fakeNowMs += 100L
+        processor.process(frame, frameGenerationId = 4L)
+        verify(exactly = 3) { mockImageDetector.detectText(any(), any(), any(), any()) }
+
+        // Pass 5: onScreenRotation clears cache even within interval.
+        processor.onScreenRotation()
+        fakeNowMs += 100L
+        processor.process(frame, frameGenerationId = 5L)
+        verify(exactly = 4) { mockImageDetector.detectText(any(), any(), any(), any()) }
     }
 
     // ---- helpers ----

@@ -117,6 +117,8 @@ internal class ScenarioProcessor(
         scalingManager = scalingManager,
         bitmapSupplier = bitmapSupplier,
         progressListener = progressListener,
+        nowMs = nowMs,
+        ocrMinIntervalMs = DEFAULT_OCR_MIN_INTERVAL_MS,
     ),
     private val actionExecutor: ActionExecutor = ActionExecutor(
         androidExecutor = androidExecutor,
@@ -173,23 +175,27 @@ internal class ScenarioProcessor(
         return true
     }
 
-    /** Clears transient watchdog, safety guard, and dirty-frame tracking state. */
+    /** Clears transient watchdog, safety guard, OCR cache, and dirty-frame tracking state. */
     fun resetReliabilityState() {
         freezeWatchdog.reset()
         safetyGuard.reset()
         frameDirtyTracker.reset()
+        conditionsVerifier.clearOcrCache()
         hadPendingTimersOrCooldowns = false
     }
 
     fun onScenarioStart(context: Context) {
+        conditionsVerifier.clearOcrCache()
         processingState.onProcessingStarted(context)
     }
 
     suspend fun onScreenRotation() {
+        conditionsVerifier.clearOcrCache()
         releaseHeldEvent(HoldReleaseReason.ScreenRotation)
     }
 
     suspend fun onScenarioEnd() {
+        conditionsVerifier.clearOcrCache()
         releaseHeldEvent(HoldReleaseReason.ScenarioStopped)
         processingState.onProcessingStopped()
     }
@@ -439,6 +445,7 @@ internal class ScenarioProcessor(
             shouldAbortChain = ::shouldAbortAfterActions,
         )
         lastPassExecutedAction = true
+        conditionsVerifier.clearOcrCache()
         checkAndHandleSafetyGuard()
         progressListener?.onEventActionsExecuted(
             event = event,
@@ -566,6 +573,7 @@ internal class ScenarioProcessor(
                         imageDetector.setScreenBitmap(freshFrame, processingTag)
                         currentBitmap = freshFrame
                     }
+                    conditionsVerifier.clearOcrCache()
                     conditionsVerifier.verifyConditions(visualConditions).fulfilled == true
                 }
             },
@@ -652,5 +660,9 @@ internal class ScenarioProcessor(
 /** Minimum cooldown of an event whose held finger has been lifted by the user. */
 @VisibleForTesting
 internal const val INTERRUPTED_HOLD_COOLDOWN_MS = 1_000L
+
+/** Minimum interval between native OCR evaluations for the same condition when screen state hasn't reset. */
+@VisibleForTesting
+internal const val DEFAULT_OCR_MIN_INTERVAL_MS = 500L
 
 private const val TAG = "ScenarioProcessor"

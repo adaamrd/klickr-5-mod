@@ -42,9 +42,20 @@ cv::Mat ScreenImage::cropGray(const cv::Rect &roi) const {
 }
 
 cv::Mat ScreenImage::cropHsv(const cv::Rect &roi) const {
-    const cv::Mat& hsv = getHsvMat();
-    if (hsv.empty()) return {};
-    return cropMat(hsv, roi);
+    if (hsvValid) {
+        if (hsvMat.empty()) return {};
+        return cropMat(hsvMat, roi);
+    }
+
+    if (this->colorMat.empty()) return {};
+    cv::Mat colorCrop = cropMat(this->colorMat, roi);
+    if (colorCrop.empty()) return {};
+
+    cv::Mat rgbCrop;
+    cv::cvtColor(colorCrop, rgbCrop, cv::COLOR_RGBA2RGB);
+    cv::Mat hsvCrop;
+    cv::cvtColor(rgbCrop, hsvCrop, cv::COLOR_RGB2HSV);
+    return hsvCrop;
 }
 
 cv::Mat ScreenImage::cropMat(const cv::Mat& mat, const cv::Rect& roi) {

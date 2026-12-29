@@ -18,6 +18,7 @@ package com.buzbuz.smartautoclicker.core.processing.data.processor
 
 import android.graphics.Bitmap
 
+import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.detection.ImageDetector
 import com.buzbuz.smartautoclicker.core.detection.NumberFormatType as DetectionNumberFormatType
 import com.buzbuz.smartautoclicker.core.domain.model.condition.NumberFormatType as DomainNumberFormatType
@@ -45,10 +46,22 @@ internal class ConditionsVerifier(
     private val scalingManager: ScalingManager,
     private val bitmapSupplier: suspend (String, Int, Int) -> Bitmap?,
     private val progressListener: SmartProcessingListener? = null,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val ocrMinIntervalMs: Long = 0L,
 ) {
+
+    private data class CachedOcrResult(
+        val timestampMs: Long,
+        val result: ProcessedConditionResult.Screen,
+        val isNumber: Boolean,
+        val numberOperandValue: Double? = null,
+    )
 
     /** List of results for the last call to verifyConditions. */
     private val verificationResults: ConditionsResults = ConditionsResults()
+
+    /** Cached OCR results keyed by condition id when [ocrMinIntervalMs] > 0. */
+    private val ocrResultCache = mutableMapOf<Identifier, CachedOcrResult>()
 
     /**
      * Set only during a [verifyConditions], it contains the system time at verification start.
@@ -64,6 +77,11 @@ internal class ConditionsVerifier(
         IdentityHashMap<List<Condition>, ConditionExpression?>().apply {
             state.getEvents().forEach { event -> put(event.conditions, event.conditions.toConditionExpression()) }
         }
+
+    /** Clears all cached OCR condition results so the next check re-runs native OCR immediately. */
+    fun clearOcrCache() {
+        ocrResultCache.clear()
+    }
 
     /**
      * Verify the expression formed by [conditions], from left to right.
@@ -233,6 +251,17 @@ internal class ConditionsVerifier(
             }
         }
 
+        val now = if (ocrMinIntervalMs > 0L) nowMs() else 0L
+        getCachedOcrResult(
+            conditionId = condition.id,
+            now = now,
+            isNumber = true,
+            numberOperandValue = operandValue,
+        )?.let { cachedResult ->
+            progressListener?.onScreenConditionProcessingCompleted(cachedResult)
+            return cachedResult
+        }
+
         val detectionResult = imageDetector.detectNumber(
             detectionArea = conditionScalingInfo.detectionArea,
             threshold = condition.threshold,
@@ -262,6 +291,14 @@ internal class ConditionsVerifier(
                 )
             }
 
+        if (ocrMinIntervalMs > 0L) {
+            ocrResultCache[condition.id] = CachedOcrResult(
+                timestampMs = now,
+                result = result,
+                isNumber = true,
+                numberOperandValue = operandValue,
+            )
+        }
         progressListener?.onScreenConditionProcessingCompleted(result)
         return result
     }
@@ -272,6 +309,16 @@ internal class ConditionsVerifier(
         val conditionScalingInfo = scalingManager
             .getScreenConditionScalingInfo(condition) as? ScreenConditionScalingInfo.Text
             ?: return condition.toInvalidConditionResult()
+
+        val now = if (ocrMinIntervalMs > 0L) nowMs() else 0L
+        getCachedOcrResult(
+            conditionId = condition.id,
+            now = now,
+            isNumber = false,
+        )?.let { cachedResult ->
+            progressListener?.onScreenConditionProcessingCompleted(cachedResult)
+            return cachedResult
+        }
 
         val detectionResult = imageDetector.detectText(
             conditionText = condition.text,
@@ -289,8 +336,29 @@ internal class ConditionsVerifier(
             size = scalingManager.scaleUpDetectionResult(detectionResult.size),
         )
 
+        if (ocrMinIntervalMs > 0L) {
+            ocrResultCache[condition.id] = CachedOcrResult(
+                timestampMs = now,
+                result = result,
+                isNumber = false,
+            )
+        }
         progressListener?.onScreenConditionProcessingCompleted(result)
         return result
+    }
+
+    private fun getCachedOcrResult(
+        conditionId: Identifier,
+        now: Long,
+        isNumber: Boolean,
+        numberOperandValue: Double? = null,
+    ): ProcessedConditionResult.Screen? {
+        if (ocrMinIntervalMs <= 0L) return null
+        val cached = ocrResultCache[conditionId] ?: return null
+        if (cached.isNumber != isNumber || cached.numberOperandValue != numberOperandValue) return null
+        val elapsedMs = now - cached.timestampMs
+        if (elapsedMs !in 0L until ocrMinIntervalMs) return null
+        return cached.result
     }
 
     private fun ScreenCondition.toInvalidConditionResult(): ProcessedConditionResult.Screen =

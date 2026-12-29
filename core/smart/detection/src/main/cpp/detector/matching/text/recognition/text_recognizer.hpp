@@ -53,7 +53,8 @@ namespace smartautoclicker {
          */
         std::vector<TextRecognizerResult> recognizeText(
                 const std::string& recognitionModelId,
-                const std::vector<TextDetectorResult>& detectionResults);
+                const std::vector<TextDetectorResult>& detectionResults,
+                bool digitsOnly = false);
 
     private:
 
@@ -95,13 +96,15 @@ namespace smartautoclicker {
          * @param boundingBox The original bounding box for the result.
          * @param isRtlAlphabet true if the text is right to left, false if not.
          * @param output The raw output from the NCNN extractor.
+         * @param digitsOnly true to restrict CTC decoding to blank and numeric tokens ("0123456789:+-.,").
          * @return A packaged TextRecognizerResult.
          */
         TextRecognizerResult decode(
                 const std::vector<std::string>& dictionary,
                 const cv::Rect& boundingBox,
                 bool isRtlAlphabet,
-                const ncnn::Mat& output);
+                const ncnn::Mat& output,
+                bool digitsOnly = false);
     };
 
 } // smartautoclicker

@@ -22,6 +22,7 @@ import android.os.Build
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 
+import com.buzbuz.smartautoclicker.code.smart.detectionmodels.text.domain.OCRAlphabet
 import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.detection.DetectionResult
 import com.buzbuz.smartautoclicker.core.detection.ImageDetector
@@ -52,6 +53,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.MockitoAnnotations
@@ -601,6 +603,240 @@ class ConditionsVerifierTests {
         assertFulfilled(false, results)
         assertEvaluated(results)
     }
+
+    @Test
+    fun ocrCache_defaultZeroInterval_alwaysCallsDetector() = runTest {
+        val number = numberCondition(1, shouldBeDetected = true)
+        val text = textCondition(2, text = "PLAY", shouldBeDetected = true)
+        mockDetectedNumberResult(DetectionResult(isDetected = true, numberDetected = NUMBER_OPERAND + 1, confidenceRate = 0.9))
+        mockDetectedText(DetectionResult(isDetected = true, confidenceRate = 0.85))
+
+        verifier.verifyConditions(listOf(number))
+        verifier.verifyConditions(listOf(number))
+        verifier.verifyConditions(listOf(text))
+        verifier.verifyConditions(listOf(text))
+
+        verify(mockImageDetector, times(2)).detectNumber(any(), any(), any())
+        verify(mockImageDetector, times(2)).detectText(any(), any(), any(), any())
+    }
+
+    @Test
+    fun ocrCache_textCondition_cachesWithinInterval_recomputesAtBoundary() = runTest {
+        var fakeNowMs = 1_000L
+        val cachingVerifier = newOcrVerifier(nowMs = { fakeNowMs }, ocrMinIntervalMs = 500L)
+        val text = textCondition(10, text = "PLAY", shouldBeDetected = true)
+        val firstPosition = Point(12, 34)
+        val firstSize = Point(56, 78)
+        whenever(mockScalingManager.scaleUpDetectionResult(firstPosition)).thenReturn(firstPosition)
+        whenever(mockScalingManager.scaleUpDetectionResult(firstSize)).thenReturn(firstSize)
+        mockDetectedText(
+            DetectionResult(
+                isDetected = true,
+                confidenceRate = 0.91,
+                position = firstPosition,
+                size = firstSize,
+            )
+        )
+
+        val first = cachingVerifier.verifyConditions(listOf(text))
+        assertFulfilled(true, first)
+        val firstScreen = first.getAllConditionsResults().single() as ProcessedConditionResult.Screen
+        assertEquals(0.91, firstScreen.confidenceRate, 1e-9)
+        assertEquals(firstPosition, firstScreen.position)
+        assertEquals(firstSize, firstScreen.size)
+        verify(mockImageDetector, times(1)).detectText(any(), any(), any(), any())
+
+        fakeNowMs = 1_200L
+        val cached1 = cachingVerifier.verifyConditions(listOf(text))
+        assertFulfilled(true, cached1)
+        val cachedScreen1 = cached1.getAllConditionsResults().single() as ProcessedConditionResult.Screen
+        assertEquals(0.91, cachedScreen1.confidenceRate, 1e-9)
+        assertEquals(firstPosition, cachedScreen1.position)
+        assertEquals(firstSize, cachedScreen1.size)
+        verify(mockImageDetector, times(1)).detectText(any(), any(), any(), any())
+
+        fakeNowMs = 1_499L
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, times(1)).detectText(any(), any(), any(), any())
+
+        fakeNowMs = 1_500L
+        mockDetectedText(DetectionResult(isDetected = false, confidenceRate = 0.2))
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, times(2)).detectText(any(), any(), any(), any())
+    }
+
+    @Test
+    fun ocrCache_numberCondition_cachesWithinInterval_recomputesAtBoundary() = runTest {
+        var fakeNowMs = 2_000L
+        val cachingVerifier = newOcrVerifier(nowMs = { fakeNowMs }, ocrMinIntervalMs = 500L)
+        val number = numberCondition(11, shouldBeDetected = true)
+        val firstPosition = Point(20, 40)
+        val firstSize = Point(60, 30)
+        whenever(mockScalingManager.scaleUpDetectionResult(firstPosition)).thenReturn(firstPosition)
+        whenever(mockScalingManager.scaleUpDetectionResult(firstSize)).thenReturn(firstSize)
+        mockDetectedNumberResult(
+            DetectionResult(
+                isDetected = true,
+                confidenceRate = 0.88,
+                position = firstPosition,
+                size = firstSize,
+                numberDetected = NUMBER_OPERAND + 5.0,
+            )
+        )
+
+        val first = cachingVerifier.verifyConditions(listOf(number))
+        assertFulfilled(true, first)
+        val firstScreen = first.getAllConditionsResults().single() as ProcessedConditionResult.Screen
+        assertEquals(0.88, firstScreen.confidenceRate, 1e-9)
+        assertEquals(firstPosition, firstScreen.position)
+        assertEquals(firstSize, firstScreen.size)
+        verify(mockImageDetector, times(1)).detectNumber(any(), any(), any())
+
+        fakeNowMs = 2_499L
+        val cached = cachingVerifier.verifyConditions(listOf(number))
+        assertFulfilled(true, cached)
+        val cachedScreen = cached.getAllConditionsResults().single() as ProcessedConditionResult.Screen
+        assertEquals(0.88, cachedScreen.confidenceRate, 1e-9)
+        assertEquals(firstPosition, cachedScreen.position)
+        assertEquals(firstSize, cachedScreen.size)
+        verify(mockImageDetector, times(1)).detectNumber(any(), any(), any())
+
+        fakeNowMs = 2_500L
+        mockDetectedNumberResult(DetectionResult(isDetected = true, numberDetected = NUMBER_OPERAND - 1.0, confidenceRate = 0.95))
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(number)))
+        verify(mockImageDetector, times(2)).detectNumber(any(), any(), any())
+    }
+
+    @Test
+    fun ocrCache_backwardClockMove_treatsCacheAsExpiredAndRecomputes() = runTest {
+        var fakeNowMs = 1_000L
+        val cachingVerifier = newOcrVerifier(nowMs = { fakeNowMs }, ocrMinIntervalMs = 500L)
+        val text = textCondition(12, text = "OK", shouldBeDetected = true)
+        mockDetectedText(DetectionResult(isDetected = true, confidenceRate = 0.9))
+
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, times(1)).detectText(any(), any(), any(), any())
+
+        fakeNowMs = 999L
+        mockDetectedText(DetectionResult(isDetected = false, confidenceRate = 0.1))
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, times(2)).detectText(any(), any(), any(), any())
+
+        // Baseline updated to 999L, so 1200L (elapsed 201ms) should hit the new cached entry.
+        fakeNowMs = 1_200L
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, times(2)).detectText(any(), any(), any(), any())
+    }
+
+    @Test
+    fun ocrCache_clearOcrCache_forcesImmediateRecomputation() = runTest {
+        var fakeNowMs = 1_000L
+        val cachingVerifier = newOcrVerifier(nowMs = { fakeNowMs }, ocrMinIntervalMs = 500L)
+        val text = textCondition(13, text = "NEXT", shouldBeDetected = true)
+        val number = numberCondition(14, shouldBeDetected = true)
+        mockDetectedText(DetectionResult(isDetected = true, confidenceRate = 0.9))
+        mockDetectedNumberResult(DetectionResult(isDetected = true, numberDetected = NUMBER_OPERAND + 1.0, confidenceRate = 0.9))
+
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(text)))
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(number)))
+        fakeNowMs = 1_100L
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(text)))
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(number)))
+        verify(mockImageDetector, times(1)).detectText(any(), any(), any(), any())
+        verify(mockImageDetector, times(1)).detectNumber(any(), any(), any())
+
+        cachingVerifier.clearOcrCache()
+        mockDetectedText(DetectionResult(isDetected = false, confidenceRate = 0.1))
+        mockDetectedNumberResult(DetectionResult(isDetected = false))
+
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(text)))
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(number)))
+        verify(mockImageDetector, times(2)).detectText(any(), any(), any(), any())
+        verify(mockImageDetector, times(2)).detectNumber(any(), any(), any())
+    }
+
+    @Test
+    fun ocrCache_numberCondition_counterOperandChange_recomputes() = runTest {
+        var fakeNowMs = 1_000L
+        val cachingVerifier = newOcrVerifier(nowMs = { fakeNowMs }, ocrMinIntervalMs = 500L)
+        val number = numberCondition(
+            id = 15,
+            shouldBeDetected = true,
+            counterValue = CounterOperationValue.Counter("threshold"),
+        )
+        whenever(mockProcessingState.getCounterValue("threshold")).thenReturn(10.0)
+        mockDetectedNumberResult(DetectionResult(isDetected = true, numberDetected = 20.0, confidenceRate = 0.9))
+
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(number)))
+        verify(mockImageDetector, times(1)).detectNumber(any(), any(), any())
+
+        whenever(mockProcessingState.getCounterValue("threshold")).thenReturn(30.0)
+        fakeNowMs = 1_100L
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(number)))
+        verify(mockImageDetector, times(2)).detectNumber(any(), any(), any())
+    }
+
+    @Test
+    fun ocrCache_invalidScaling_notCached() = runTest {
+        var fakeNowMs = 1_000L
+        val cachingVerifier = newOcrVerifier(nowMs = { fakeNowMs }, ocrMinIntervalMs = 500L)
+        val text = textCondition(16, text = "GO", shouldBeDetected = true)
+        whenever(mockScalingManager.getScreenConditionScalingInfo(text)).thenReturn(null)
+        mockDetectedText(DetectionResult(isDetected = true, confidenceRate = 0.9))
+
+        assertFulfilled(false, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, never()).detectText(any(), any(), any(), any())
+
+        whenever(mockScalingManager.getScreenConditionScalingInfo(text))
+            .thenReturn(ScreenConditionScalingInfo.Text(text, NUMBER_DETECTION_AREA))
+        fakeNowMs = 1_100L
+        assertFulfilled(true, cachingVerifier.verifyConditions(listOf(text)))
+        verify(mockImageDetector, times(1)).detectText(any(), any(), any(), any())
+    }
+
+    private fun textCondition(
+        id: Long,
+        text: String,
+        shouldBeDetected: Boolean,
+    ): ScreenCondition.Text {
+        val condition = ScreenCondition.Text(
+            id = Identifier(databaseId = id),
+            eventId = EVENT_ID,
+            name = "Text $id",
+            priority = 0,
+            threshold = 10,
+            shouldBeDetected = shouldBeDetected,
+            text = text,
+            detectionArea = NUMBER_DETECTION_AREA,
+            alphabet = OCRAlphabet.LATIN,
+        )
+        whenever(mockScalingManager.getScreenConditionScalingInfo(condition))
+            .thenReturn(ScreenConditionScalingInfo.Text(condition, NUMBER_DETECTION_AREA))
+        whenever(mockScalingManager.scaleUpDetectionResult(any())).thenReturn(Point())
+
+        return condition
+    }
+
+    private fun mockDetectedText(result: DetectionResult) {
+        whenever(mockImageDetector.detectText(any(), any(), any(), any())).thenReturn(result)
+    }
+
+    private fun mockDetectedNumberResult(result: DetectionResult) {
+        whenever(mockImageDetector.detectNumber(any(), any(), any())).thenReturn(result)
+    }
+
+    private fun newOcrVerifier(
+        nowMs: () -> Long,
+        ocrMinIntervalMs: Long,
+    ): ConditionsVerifier =
+        ConditionsVerifier(
+            state = mockProcessingState,
+            imageDetector = mockImageDetector,
+            scalingManager = mockScalingManager,
+            bitmapSupplier = { _, _, _ -> null },
+            nowMs = nowMs,
+            ocrMinIntervalMs = ocrMinIntervalMs,
+        )
 
     private fun event(conditions: List<Condition>): Event =
         Event(

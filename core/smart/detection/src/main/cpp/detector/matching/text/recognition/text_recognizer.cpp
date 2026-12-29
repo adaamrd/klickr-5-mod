@@ -17,10 +17,23 @@
 #include "text_recognizer.hpp"
 #include "../../../../logs/log.h"
 
+#include <algorithm>
 #include <opencv2/imgproc.hpp>
 #include <fstream>
 
 using namespace smartautoclicker;
+
+namespace {
+    bool isDigitWhitelistToken(const std::string& token) {
+        if (token.empty()) return false;
+        for (char ch : token) {
+            const bool allowed = (ch >= '0' && ch <= '9')
+                    || ch == ':' || ch == '+' || ch == '-' || ch == '.' || ch == ',';
+            if (!allowed) return false;
+        }
+        return true;
+    }
+}
 
 bool TextRecognizer::init(const std::map<std::string, std::string>& models) {
     alphabetRecognizers.clear();
@@ -48,7 +61,8 @@ bool TextRecognizer::init(const std::map<std::string, std::string>& models) {
 
 std::vector<TextRecognizerResult> TextRecognizer::recognizeText(
         const std::string& recognitionModelId,
-        const std::vector<TextDetectorResult>& detectionResults)
+        const std::vector<TextDetectorResult>& detectionResults,
+        bool digitsOnly)
 {
     std::vector<TextRecognizerResult> results;
     results.reserve(detectionResults.size());
@@ -85,7 +99,8 @@ std::vector<TextRecognizerResult> TextRecognizer::recognizeText(
                 recognizer.getDictionary(),
                 detectionResult.boundingBox,
                 recognizer.isRtlAlphabet(),
-                output));
+                output,
+                digitsOnly));
     }
 
     return results;
@@ -126,11 +141,27 @@ TextRecognizerResult TextRecognizer::decode(
         const std::vector<std::string>& dictionary,
         const cv::Rect& boundingBox,
         bool isRtlAlphabet,
-        const ncnn::Mat& output)
+        const ncnn::Mat& output,
+        bool digitsOnly)
 {
 
     const int numClasses = output.w;
     const int sequenceLength = output.h;
+    if (numClasses <= 0 || sequenceLength <= 0) {
+        return {boundingBox, "", 0.f};
+    }
+
+    std::vector<int> allowedClasses;
+    if (digitsOnly) {
+        const int dictClasses = static_cast<int>(
+                std::min(static_cast<size_t>(numClasses), dictionary.size()));
+        allowedClasses.reserve(16);
+        for (int c = 1; c < dictClasses; c++) {
+            if (isDigitWhitelistToken(dictionary[static_cast<size_t>(c)])) {
+                allowedClasses.push_back(c);
+            }
+        }
+    }
 
     float totalConfidence = 0.f;
     int confidenceCount = 0;
@@ -142,10 +173,19 @@ TextRecognizerResult TextRecognizer::decode(
         int bestIndex = 0;
         float bestScore = scores[0];
 
-        for (int c = 1; c < numClasses; c++) {
-            if (scores[c] > bestScore) {
-                bestScore = scores[c];
-                bestIndex = c;
+        if (digitsOnly) {
+            for (int c : allowedClasses) {
+                if (scores[c] > bestScore) {
+                    bestScore = scores[c];
+                    bestIndex = c;
+                }
+            }
+        } else {
+            for (int c = 1; c < numClasses; c++) {
+                if (scores[c] > bestScore) {
+                    bestScore = scores[c];
+                    bestIndex = c;
+                }
             }
         }
 

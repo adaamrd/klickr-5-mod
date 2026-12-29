@@ -15,6 +15,9 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <opencv2/imgproc/imgproc.hpp>
 #include <opencv2/imgproc/imgproc_c.h>
 
@@ -71,4 +74,70 @@ void ColorMatcher::matchColor(
 
     // If the colors are OK, the result is valid
     if ((diff * 100) <= threshold) currentMatchingResult.markResultAsDetected();
+}
+
+void ColorMatcher::matchColorHsv(
+        const ScreenImage& screenImage,
+        const cv::Scalar& conditionColor,
+        const cv::Rect& detectionArea,
+        const HsvTolerance& tolerance
+) {
+    cv::Mat screenCroppedHsvMat = screenImage.cropHsv(detectionArea);
+    if (screenCroppedHsvMat.empty() || screenCroppedHsvMat.rows <= 0 || screenCroppedHsvMat.cols <= 0) {
+        LOGE("ColorMatcher", "screenCroppedHsvMat is empty after cropping.");
+        return;
+    }
+    if (screenCroppedHsvMat.type() != CV_8UC3) {
+        LOGE("ColorMatcher", "screenCroppedHsvMat has unexpected type: %d", screenCroppedHsvMat.type());
+        return;
+    }
+
+    const size_t totalPixels = static_cast<size_t>(screenCroppedHsvMat.rows)
+            * static_cast<size_t>(screenCroppedHsvMat.cols);
+    if (totalPixels == 0) {
+        LOGE("ColorMatcher", "screenCroppedHsvMat has zero pixels.");
+        return;
+    }
+
+    const int hueTol = std::max(0, std::min(tolerance.hueTolerance, 90));
+    const int satTol = std::max(0, std::min(tolerance.saturationTolerance, 255));
+    const int valTol = std::max(0, std::min(tolerance.valueTolerance, 255));
+    const double minRatio = std::max(0.0, std::min(tolerance.minMatchedRatio, 1.0));
+
+    auto clampByte = [](double value) -> uchar {
+        return static_cast<uchar>(std::max(0.0, std::min(std::round(value), 255.0)));
+    };
+    cv::Mat targetRgb(1, 1, CV_8UC3, cv::Scalar(
+            clampByte(conditionColor.val[0]),
+            clampByte(conditionColor.val[1]),
+            clampByte(conditionColor.val[2])));
+    cv::Mat targetHsv;
+    cv::cvtColor(targetRgb, targetHsv, cv::COLOR_RGB2HSV);
+    const cv::Vec3b target = targetHsv.at<cv::Vec3b>(0, 0);
+    const int targetH = static_cast<int>(target[0]);
+    const int targetS = static_cast<int>(target[1]);
+    const int targetV = static_cast<int>(target[2]);
+
+    size_t matchedPixels = 0;
+    for (int y = 0; y < screenCroppedHsvMat.rows; ++y) {
+        const cv::Vec3b* row = screenCroppedHsvMat.ptr<cv::Vec3b>(y);
+        for (int x = 0; x < screenCroppedHsvMat.cols; ++x) {
+            const cv::Vec3b& pixel = row[x];
+            const int rawHueDiff = std::abs(static_cast<int>(pixel[0]) - targetH);
+            const int hueDiff = std::min(rawHueDiff, 180 - rawHueDiff);
+            const int satDiff = std::abs(static_cast<int>(pixel[1]) - targetS);
+            const int valDiff = std::abs(static_cast<int>(pixel[2]) - targetV);
+
+            if (hueDiff <= hueTol && satDiff <= satTol && valDiff <= valTol) {
+                ++matchedPixels;
+            }
+        }
+    }
+
+    const double matchedRatio = static_cast<double>(matchedPixels) / static_cast<double>(totalPixels);
+    currentMatchingResult.updateResults(detectionArea, 1.0 - matchedRatio);
+
+    if (matchedRatio >= minRatio) {
+        currentMatchingResult.markResultAsDetected();
+    }
 }

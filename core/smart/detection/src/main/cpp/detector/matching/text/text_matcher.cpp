@@ -97,7 +97,7 @@ TextMatchingResult* TextMatcher::matchNumber(
     }
 
     // Recognize the text in the detectionArea
-    auto recognizerResults = recognizeText(screenImage, detectionArea, defaultRecognitionModelId);
+    auto recognizerResults = recognizeText(screenImage, detectionArea, defaultRecognitionModelId, true);
 
     // Parse results and find matching candidate, if any
     for (const auto& recognizerResult: recognizerResults) {
@@ -138,7 +138,8 @@ bool TextMatcher::isRoiValidForMatching(const cv::Rect& screenRoi, const cv::Rec
 std::vector<TextRecognizerResult> TextMatcher::recognizeText(
         const ScreenImage& screenImage,
         const cv::Rect& detectionArea,
-        const std::string& recognitionModelId
+        const std::string& recognitionModelId,
+        bool digitsOnly
 ) {
     // Get the region of interest within the screen image and convert to RGB
     cv::Mat screenCrop = screenImage.cropColor(detectionArea);
@@ -153,7 +154,7 @@ std::vector<TextRecognizerResult> TextMatcher::recognizeText(
     auto detectorResults = textLocator->detectText(rgbScreenCrop);
 
     // Recognize the text in the regions detected
-    return textRecognizer->recognizeText(recognitionModelId, detectorResults);
+    return textRecognizer->recognizeText(recognitionModelId, detectorResults, digitsOnly);
 }
 
 float TextMatcher::bestSubstringSimilarity(const std::string& recognized, const std::string& target, float minSimilarity) {

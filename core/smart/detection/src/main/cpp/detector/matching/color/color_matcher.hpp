@@ -24,6 +24,14 @@
 
 namespace smartautoclicker {
 
+    /** Tolerance thresholds for per-pixel HSV color matching (OpenCV ranges: H [0, 180], S/V [0, 255]). */
+    struct HsvTolerance {
+        int hueTolerance = 10;
+        int saturationTolerance = 40;
+        int valueTolerance = 40;
+        double minMatchedRatio = 0.8;
+    };
+
     class ColorMatcher {
 
     private:
@@ -37,6 +45,11 @@ namespace smartautoclicker {
                 const cv::Scalar& conditionColor,
                 const cv::Rect& detectionArea,
                 int threshold);
+        void matchColorHsv(
+                const ScreenImage& screenImage,
+                const cv::Scalar& conditionColor,
+                const cv::Rect& detectionArea,
+                const HsvTolerance& tolerance);
 
         ColorMatchingResult* getMatchingResults();
 

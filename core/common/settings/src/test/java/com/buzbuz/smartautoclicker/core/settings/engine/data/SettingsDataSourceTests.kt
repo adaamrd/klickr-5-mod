@@ -389,6 +389,77 @@ class SettingsDataSourceTests {
         assertEquals(0L, dataSource.lastBackupSizeBytes().first())
     }
 
+    @Test
+    fun volumeKeyToggle_defaultFalseToggleAndSet() = runTest {
+        assertFalse(dataSource.isVolumeKeyToggleEnabled().first())
+
+        dataSource.toggleVolumeKeyToggle()
+        assertTrue(dataSource.isVolumeKeyToggleEnabled().first())
+
+        dataSource.toggleVolumeKeyToggle()
+        assertFalse(dataSource.isVolumeKeyToggleEnabled().first())
+
+        dataSource.setVolumeKeyToggleEnabled(true)
+        assertTrue(dataSource.isVolumeKeyToggleEnabled().first())
+
+        dataSource.setVolumeKeyToggleEnabled(false)
+        assertFalse(dataSource.isVolumeKeyToggleEnabled().first())
+    }
+
+    @Test
+    fun snapshot_roundTripPreservesExcludedMetadata() = runTest {
+        dataSource.recordBackupCompleted(timestampMs = 999_000L, sizeBytes = 2048L)
+        dataSource.setProGraceReminderDismissedAt(555_000L)
+        dataSource.saveCounterCheckpoints(scenarioId = 1L, values = mapOf("coins" to 42.0))
+
+        val custom = com.buzbuz.smartautoclicker.core.settings.domain.model.SettingsSnapshot(
+            isLegacyActionUiEnabled = true,
+            isLegacyNotificationUiEnabled = true,
+            isEntireScreenCaptureForced = true,
+            isFilterScenarioUiEnabled = false,
+            isInputBlockWorkaroundEnabled = true,
+            showOnLockScreen = true,
+            isAutoAccessibilityEnabled = true,
+            isAutoGrantWirelessBackupEnabled = true,
+            isVolumeKeyToggleEnabled = true,
+            isAdaptiveFpsEnabled = false,
+            humanizerProfile = HumanizerProfile(
+                enabled = true,
+                positionOffsetPx = 22,
+                durationJitterPercent = 28,
+                pauseJitterPercent = 35,
+                bezierEnabled = true,
+                bezierCurvatureRatio = 0.25f,
+            ),
+            touchGracePauseSettings = TouchGracePauseSettings(enabled = true, pauseDurationMs = 4_000L),
+            freezeWatchdogSettings = FreezeWatchdogSettings(
+                enabled = true,
+                timeoutSeconds = 120,
+                recoveryGroupId = 9L,
+                pauseOnFreeze = false,
+            ),
+            stepConfirmSettings = StepConfirmSettings(enabled = true, maxWaitMs = 5_000L),
+            safetyGuardSettings = SafetyGuardSettings(
+                enabled = true,
+                watchedCounterName = "coins",
+                maxCounterValue = 250.0,
+                stopOnCap = false,
+            ),
+            miniHudPinnedCounterName = "coins",
+            pinnedScenarioKeys = setOf("smart/1", "dumb/2"),
+            scenarioTags = mapOf("smart/1" to listOf("efootball", "farm")),
+        )
+
+        dataSource.applySnapshot(custom)
+        assertEquals(custom, dataSource.readSnapshot())
+
+        // Excluded keys must remain untouched by applySnapshot.
+        assertEquals(999_000L, dataSource.lastBackupTimestampMs().first())
+        assertEquals(2048L, dataSource.lastBackupSizeBytes().first())
+        assertEquals(555_000L, dataSource.proGraceReminderDismissedAt().first())
+        assertEquals(mapOf("coins" to 42.0), dataSource.getCounterCheckpoints(scenarioId = 1L))
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     @Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
@@ -417,6 +488,7 @@ class SettingsDataSourceTests {
         every { mockDataSource.showOnLockScreen() } returns emptyFlow()
         every { mockDataSource.isAutoAccessibilityEnabled() } returns emptyFlow()
         every { mockDataSource.isAutoGrantWirelessBackupEnabled() } returns emptyFlow()
+        every { mockDataSource.isVolumeKeyToggleEnabled() } returns emptyFlow()
         every { mockDataSource.isAdaptiveFpsEnabled() } returns emptyFlow()
         every { mockDataSource.humanizerProfile() } returns emptyFlow()
         every { mockDataSource.touchGracePauseSettings() } returns emptyFlow()

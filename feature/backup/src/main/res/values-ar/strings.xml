@@ -31,6 +31,20 @@
     <string name="backup_home_estimated_size_label" tools:ignore="ExtraTranslation">الحجم التقديري للتصدير</string>
     <string name="backup_home_estimate_calculating" tools:ignore="ExtraTranslation">جارٍ الحساب…</string>
     <string name="backup_home_estimate_unavailable" tools:ignore="ExtraTranslation">غير متاح</string>
+    <string name="backup_home_json_card_title" tools:ignore="ExtraTranslation">الإعدادات وملفات AI JSON</string>
+    <string name="backup_home_json_card_desc" tools:ignore="ExtraTranslation">صدّر إعدادات التطبيق أو استعدها، أو انسخ موجّه مخطط الذكاء الاصطناعي مع دقة شاشتك، أو استورد ملف سيناريو .json مباشرًا.</string>
+    <string name="backup_home_export_settings_button" tools:ignore="ExtraTranslation">تصدير الإعدادات (settings.json)</string>
+    <string name="backup_home_import_settings_button" tools:ignore="ExtraTranslation">استيراد الإعدادات (settings.json)</string>
+    <string name="backup_home_copy_ai_prompt_button" tools:ignore="ExtraTranslation">نسخ موجّه سيناريو الذكاء الاصطناعي</string>
+    <string name="backup_home_import_raw_json_button" tools:ignore="ExtraTranslation">استيراد سيناريو .json مباشر</string>
+    <string name="backup_settings_export_success" tools:ignore="ExtraTranslation">تم تصدير الإعدادات</string>
+    <string name="backup_settings_export_failed" tools:ignore="ExtraTranslation">تعذّر تصدير الإعدادات</string>
+    <string name="backup_settings_import_success" tools:ignore="ExtraTranslation">تم استيراد الإعدادات</string>
+    <string name="backup_settings_import_failed" tools:ignore="ExtraTranslation">ملف settings.json غير صالح أو غير قابل للقراءة</string>
+    <string name="backup_ai_prompt_clip_label" tools:ignore="ExtraTranslation">موجّه سيناريو Klick\'r للذكاء الاصطناعي</string>
+    <string name="backup_ai_prompt_copied" tools:ignore="ExtraTranslation">تم نسخ موجّه سيناريو الذكاء الاصطناعي</string>
+    <string name="backup_raw_json_import_failed" tools:ignore="ExtraTranslation">ملف السيناريو .json غير صالح أو غير قابل للقراءة</string>
+    <string name="backup_error_no_json_app" tools:ignore="ExtraTranslation">لم يتم العثور على تطبيق على الجهاز لاختيار أو حفظ ملف JSON.</string>
     <string name="backup_export_select_all">تحديد الكل</string>
     <string name="backup_export_deselect_all">إلغاء تحديد الكل</string>
     <string name="backup_export_cancel_selection">إلغاء التحديد</string>

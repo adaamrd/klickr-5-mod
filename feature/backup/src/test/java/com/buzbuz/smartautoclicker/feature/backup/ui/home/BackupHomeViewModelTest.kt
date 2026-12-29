@@ -16,12 +16,17 @@
  */
 package com.buzbuz.smartautoclicker.feature.backup.ui.home
 
+import android.graphics.Point
+
 import com.buzbuz.smartautoclicker.core.common.backup.BackupRepository
 import com.buzbuz.smartautoclicker.core.common.backup.model.ScenarioKey
+import com.buzbuz.smartautoclicker.core.display.config.DisplayConfigManager
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.feature.backup.domain.AiScenarioPromptBuilder
 import com.buzbuz.smartautoclicker.feature.backup.domain.ExportableScenario
 import com.buzbuz.smartautoclicker.feature.backup.domain.ExportableScenarios
 import com.buzbuz.smartautoclicker.feature.backup.domain.GetExportableScenariosUseCase
+import com.buzbuz.smartautoclicker.feature.backup.domain.RawJsonScenarioZipper
 
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -31,6 +36,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -43,15 +49,23 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.TimeZone
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupHomeViewModelTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private val testDispatcher = UnconfinedTestDispatcher()
 
@@ -62,6 +76,11 @@ class BackupHomeViewModelTest {
     private val mockGetExportableScenarios: GetExportableScenariosUseCase = mockk()
     private val mockBackupRepository: BackupRepository = mockk()
     private val mockSettingsRepository: SettingsRepository = mockk()
+    private val mockDisplayConfigManager: DisplayConfigManager = mockk()
+    private val screenSize: Point = mockk<Point>().apply {
+        x = 1220
+        y = 2712
+    }
 
     private lateinit var viewModel: BackupHomeViewModel
 
@@ -72,12 +91,15 @@ class BackupHomeViewModelTest {
         every { mockGetExportableScenarios() } returns exportableFlow
         every { mockSettingsRepository.lastBackupTimestampMsFlow } returns lastBackupTimestampFlow
         every { mockSettingsRepository.lastBackupSizeBytesFlow } returns lastBackupSizeFlow
+        every { mockDisplayConfigManager.displayConfig.sizePx } returns screenSize
         coEvery { mockBackupRepository.estimateExportSize(any(), any()) } returns 0L
 
         viewModel = BackupHomeViewModel(
             getExportableScenarios = mockGetExportableScenarios,
             backupRepository = mockBackupRepository,
             settingsRepository = mockSettingsRepository,
+            displayConfigManager = mockDisplayConfigManager,
+            ioDispatcher = testDispatcher,
         )
     }
 
@@ -211,6 +233,90 @@ class BackupHomeViewModelTest {
             timeZone = TimeZone.getTimeZone("UTC"),
         ).replace('\u202f', ' ').replace('\u00a0', ' ')
         assertEquals("Nov 30, 2026, 12:00 PM", formatted)
+    }
+
+    @Test
+    fun `buildAiScenarioPrompt uses current displayConfig resolution`() {
+        val prompt = viewModel.buildAiScenarioPrompt()
+
+        assertEquals(AiScenarioPromptBuilder.buildPrompt(1220, 2712), prompt)
+    }
+
+    @Test
+    fun `exportSettings writes exported JSON and emits SettingsExported`() = runTest {
+        val exportedJson = """{"formatVersion":1}"""
+        coEvery { mockSettingsRepository.exportSettingsJson() } returns exportedJson
+        val output = ByteArrayOutputStream()
+
+        viewModel.exportSettings { output }
+        advanceUntilIdle()
+
+        assertEquals(exportedJson, output.toString(Charsets.UTF_8.name()))
+        assertEquals(BackupHomeEvent.SettingsExported, viewModel.events.first())
+    }
+
+    @Test
+    fun `exportSettings emits SettingsExportFailed when stream is null`() = runTest {
+        coEvery { mockSettingsRepository.exportSettingsJson() } returns """{"formatVersion":1}"""
+
+        viewModel.exportSettings { null }
+        advanceUntilIdle()
+
+        assertEquals(BackupHomeEvent.SettingsExportFailed, viewModel.events.first())
+    }
+
+    @Test
+    fun `importSettings delegates valid payload and emits SettingsImported`() = runTest {
+        val raw = """{"formatVersion":1,"isVolumeKeyToggleEnabled":true}"""
+        coEvery { mockSettingsRepository.importSettingsJson(raw) } returns Result.success(Unit)
+
+        viewModel.importSettings { ByteArrayInputStream(raw.toByteArray(Charsets.UTF_8)) }
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { mockSettingsRepository.importSettingsJson(raw) }
+        assertEquals(BackupHomeEvent.SettingsImported, viewModel.events.first())
+    }
+
+    @Test
+    fun `importSettings emits SettingsImportFailed when repository rejects JSON`() = runTest {
+        val raw = """{"formatVersion":99}"""
+        coEvery { mockSettingsRepository.importSettingsJson(raw) } returns Result.failure(IllegalArgumentException("bad"))
+
+        viewModel.importSettings { ByteArrayInputStream(raw.toByteArray(Charsets.UTF_8)) }
+        advanceUntilIdle()
+
+        assertEquals(BackupHomeEvent.SettingsImportFailed, viewModel.events.first())
+    }
+
+    @Test
+    fun `prepareRawJsonImport writes temp zip and emits OpenRawJsonImport`() = runTest {
+        val cacheDir = tempFolder.newFolder("cache")
+        val raw = """{"version":3,"dumbScenario":{}}"""
+
+        viewModel.prepareRawJsonImport(
+            openInputStream = { ByteArrayInputStream(raw.toByteArray(Charsets.UTF_8)) },
+            cacheDir = cacheDir,
+        )
+        advanceUntilIdle()
+
+        val event = viewModel.events.first()
+        assertTrue(event is BackupHomeEvent.OpenRawJsonImport)
+        val zipFile = (event as BackupHomeEvent.OpenRawJsonImport).tempZipFile
+        assertTrue(zipFile.exists())
+        assertEquals(RawJsonScenarioZipper.TEMP_DIR_NAME, zipFile.parentFile?.name)
+    }
+
+    @Test
+    fun `prepareRawJsonImport emits RawJsonImportFailed for invalid JSON`() = runTest {
+        val cacheDir = tempFolder.newFolder("cache_bad")
+
+        viewModel.prepareRawJsonImport(
+            openInputStream = { ByteArrayInputStream("{broken".toByteArray(Charsets.UTF_8)) },
+            cacheDir = cacheDir,
+        )
+        advanceUntilIdle()
+
+        assertEquals(BackupHomeEvent.RawJsonImportFailed, viewModel.events.first())
     }
 
     private fun TestScope.collectUiState() {

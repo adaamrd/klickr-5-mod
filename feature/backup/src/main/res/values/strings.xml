@@ -33,6 +33,20 @@
     <string name="backup_home_estimated_size_label" translatable="false">Estimated export size</string>
     <string name="backup_home_estimate_calculating" translatable="false">Calculating…</string>
     <string name="backup_home_estimate_unavailable" translatable="false">Unavailable</string>
+    <string name="backup_home_json_card_title" translatable="false">Settings &amp; AI JSON</string>
+    <string name="backup_home_json_card_desc" translatable="false">Export or restore app settings, copy an AI schema prompt with your screen size, or import a raw scenario .json file.</string>
+    <string name="backup_home_export_settings_button" translatable="false">Export Settings (settings.json)</string>
+    <string name="backup_home_import_settings_button" translatable="false">Import Settings (settings.json)</string>
+    <string name="backup_home_copy_ai_prompt_button" translatable="false">Copy AI Scenario Prompt</string>
+    <string name="backup_home_import_raw_json_button" translatable="false">Import Raw Scenario .json</string>
+    <string name="backup_settings_export_success" translatable="false">Settings exported</string>
+    <string name="backup_settings_export_failed" translatable="false">Could not export settings</string>
+    <string name="backup_settings_import_success" translatable="false">Settings imported</string>
+    <string name="backup_settings_import_failed" translatable="false">Invalid or unreadable settings.json file</string>
+    <string name="backup_ai_prompt_clip_label" translatable="false">Klick\'r AI scenario prompt</string>
+    <string name="backup_ai_prompt_copied" translatable="false">AI scenario prompt copied</string>
+    <string name="backup_raw_json_import_failed" translatable="false">Invalid or unreadable scenario .json file</string>
+    <string name="backup_error_no_json_app" translatable="false">No application found on the device to pick or save a JSON file.</string>
 
     <!-- Export selection -->
     <plurals name="backup_export_selected_count">

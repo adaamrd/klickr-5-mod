@@ -34,6 +34,7 @@ import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
 import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.SettingsSnapshot
 import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 
@@ -77,6 +78,9 @@ internal class SettingsDataSource @Inject constructor(
 
         val KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey("isAutoGrantWirelessBackupEnabled")
+
+        val KEY_IS_VOLUME_KEY_TOGGLE_ENABLED: Preferences.Key<Boolean> =
+            booleanPreferencesKey("isVolumeKeyToggleEnabled")
 
         val KEY_ADAPTIVE_FPS_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey("adaptiveFpsEnabled")
@@ -324,6 +328,24 @@ internal class SettingsDataSource @Inject constructor(
         }
     }
 
+    internal fun isVolumeKeyToggleEnabled(): Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_IS_VOLUME_KEY_TOGGLE_ENABLED] ?: false
+        }
+
+    internal suspend fun toggleVolumeKeyToggle() {
+        dataStore.edit { preferences ->
+            preferences[KEY_IS_VOLUME_KEY_TOGGLE_ENABLED] =
+                !(preferences[KEY_IS_VOLUME_KEY_TOGGLE_ENABLED] ?: false)
+        }
+    }
+
+    internal suspend fun setVolumeKeyToggleEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[KEY_IS_VOLUME_KEY_TOGGLE_ENABLED] = enabled
+        }
+    }
+
     internal fun isAdaptiveFpsEnabled(): Flow<Boolean> =
         dataStore.data.map { preferences -> preferences[KEY_ADAPTIVE_FPS_ENABLED] ?: true }
 
@@ -533,6 +555,127 @@ internal class SettingsDataSource @Inject constructor(
         dataStore.edit { preferences ->
             preferences[KEY_LAST_BACKUP_TIMESTAMP_MS] = timestampMs.coerceAtLeast(0L)
             preferences[KEY_LAST_BACKUP_SIZE_BYTES] = sizeBytes.coerceAtLeast(0L)
+        }
+    }
+
+    internal suspend fun readSnapshot(): SettingsSnapshot {
+        val preferences = dataStore.data.first()
+        val encodedTags = preferences[KEY_SCENARIO_TAGS] ?: ""
+        return SettingsSnapshot(
+            formatVersion = SettingsSnapshotCodec.CURRENT_FORMAT_VERSION,
+            isLegacyActionUiEnabled = preferences[KEY_IS_LEGACY_ACTION_UI] ?: false,
+            isLegacyNotificationUiEnabled = preferences[KEY_IS_LEGACY_NOTIFICATION_UI] ?: false,
+            isEntireScreenCaptureForced = preferences[KEY_FORCE_ENTIRE_SCREEN] ?: defaultForceEntireScreen,
+            isFilterScenarioUiEnabled = preferences[KEY_IS_FILTER_SCENARIO_UI_ENABLED] ?: true,
+            isInputBlockWorkaroundEnabled = preferences[KEY_INPUT_BLOCK_WORKAROUND] ?: false,
+            showOnLockScreen = preferences[KEY_SHOW_ON_LOCKSCREEN] ?: false,
+            isAutoAccessibilityEnabled = preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] ?: false,
+            isAutoGrantWirelessBackupEnabled = preferences[KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED] ?: false,
+            isVolumeKeyToggleEnabled = preferences[KEY_IS_VOLUME_KEY_TOGGLE_ENABLED] ?: false,
+            isAdaptiveFpsEnabled = preferences[KEY_ADAPTIVE_FPS_ENABLED] ?: true,
+            humanizerProfile = HumanizerProfile(
+                enabled = preferences[KEY_HUMANIZER_ENABLED] ?: defaultHumanizerProfile.enabled,
+                positionOffsetPx = preferences[KEY_HUMANIZER_POS_OFFSET_PX]
+                    ?: defaultHumanizerProfile.positionOffsetPx,
+                durationJitterPercent = preferences[KEY_HUMANIZER_DURATION_JITTER_PCT]
+                    ?: defaultHumanizerProfile.durationJitterPercent,
+                pauseJitterPercent = preferences[KEY_HUMANIZER_PAUSE_JITTER_PCT]
+                    ?: defaultHumanizerProfile.pauseJitterPercent,
+                bezierEnabled = preferences[KEY_HUMANIZER_BEZIER_ENABLED]
+                    ?: defaultHumanizerProfile.bezierEnabled,
+                bezierCurvatureRatio = preferences[KEY_HUMANIZER_BEZIER_CURVATURE]
+                    ?: defaultHumanizerProfile.bezierCurvatureRatio,
+            ),
+            touchGracePauseSettings = TouchGracePauseSettings(
+                enabled = preferences[KEY_TOUCH_GRACE_PAUSE_ENABLED] ?: defaultTouchGracePauseSettings.enabled,
+                pauseDurationMs = preferences[KEY_TOUCH_GRACE_PAUSE_DURATION_MS]
+                    ?: defaultTouchGracePauseSettings.pauseDurationMs,
+            ),
+            freezeWatchdogSettings = FreezeWatchdogSettings(
+                enabled = preferences[KEY_WATCHDOG_ENABLED] ?: defaultFreezeWatchdogSettings.enabled,
+                timeoutSeconds = preferences[KEY_WATCHDOG_TIMEOUT_SEC] ?: defaultFreezeWatchdogSettings.timeoutSeconds,
+                recoveryGroupId = preferences[KEY_WATCHDOG_RECOVERY_GROUP_ID]
+                    ?: defaultFreezeWatchdogSettings.recoveryGroupId,
+                pauseOnFreeze = preferences[KEY_WATCHDOG_PAUSE_ON_FREEZE]
+                    ?: defaultFreezeWatchdogSettings.pauseOnFreeze,
+            ),
+            stepConfirmSettings = StepConfirmSettings(
+                enabled = preferences[KEY_STEP_CONFIRM_ENABLED] ?: defaultStepConfirmSettings.enabled,
+                maxWaitMs = preferences[KEY_STEP_CONFIRM_MAX_WAIT_MS] ?: defaultStepConfirmSettings.maxWaitMs,
+            ),
+            safetyGuardSettings = SafetyGuardSettings(
+                enabled = preferences[KEY_SAFETY_GUARD_ENABLED] ?: defaultSafetyGuardSettings.enabled,
+                watchedCounterName = preferences[KEY_SAFETY_GUARD_COUNTER_NAME]
+                    ?: defaultSafetyGuardSettings.watchedCounterName,
+                maxCounterValue = preferences[KEY_SAFETY_GUARD_MAX_VALUE]
+                    ?: defaultSafetyGuardSettings.maxCounterValue,
+                stopOnCap = preferences[KEY_SAFETY_GUARD_STOP_ON_CAP] ?: defaultSafetyGuardSettings.stopOnCap,
+            ),
+            miniHudPinnedCounterName = preferences[KEY_MINI_HUD_PINNED_COUNTER] ?: "",
+            pinnedScenarioKeys = preferences[KEY_PINNED_SCENARIO_KEYS]?.toSet() ?: emptySet(),
+            scenarioTags = decodeScenarioTags(encodedTags),
+        )
+    }
+
+    internal suspend fun applySnapshot(snapshot: SettingsSnapshot) {
+        val trimmedPinnedCounter = snapshot.miniHudPinnedCounterName.trim()
+        val normalizedPinnedKeys = snapshot.pinnedScenarioKeys
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val normalizedTags = LinkedHashMap<String, List<String>>()
+        snapshot.scenarioTags.forEach { (rawKey, rawTags) ->
+            val key = rawKey.trim()
+            val tags = normalizeScenarioTags(rawTags)
+            if (key.isNotEmpty() && tags.isNotEmpty()) {
+                normalizedTags[key] = tags
+            }
+        }
+
+        dataStore.edit { preferences ->
+            preferences[KEY_IS_LEGACY_ACTION_UI] = snapshot.isLegacyActionUiEnabled
+            preferences[KEY_IS_LEGACY_NOTIFICATION_UI] = snapshot.isLegacyNotificationUiEnabled
+            preferences[KEY_FORCE_ENTIRE_SCREEN] = snapshot.isEntireScreenCaptureForced
+            preferences[KEY_IS_FILTER_SCENARIO_UI_ENABLED] = snapshot.isFilterScenarioUiEnabled
+            preferences[KEY_INPUT_BLOCK_WORKAROUND] = snapshot.isInputBlockWorkaroundEnabled
+            preferences[KEY_SHOW_ON_LOCKSCREEN] = snapshot.showOnLockScreen
+            preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] = snapshot.isAutoAccessibilityEnabled
+            preferences[KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED] = snapshot.isAutoGrantWirelessBackupEnabled
+            preferences[KEY_IS_VOLUME_KEY_TOGGLE_ENABLED] = snapshot.isVolumeKeyToggleEnabled
+            preferences[KEY_ADAPTIVE_FPS_ENABLED] = snapshot.isAdaptiveFpsEnabled
+
+            preferences[KEY_HUMANIZER_ENABLED] = snapshot.humanizerProfile.enabled
+            preferences[KEY_HUMANIZER_POS_OFFSET_PX] = snapshot.humanizerProfile.positionOffsetPx
+            preferences[KEY_HUMANIZER_DURATION_JITTER_PCT] = snapshot.humanizerProfile.durationJitterPercent
+            preferences[KEY_HUMANIZER_PAUSE_JITTER_PCT] = snapshot.humanizerProfile.pauseJitterPercent
+            preferences[KEY_HUMANIZER_BEZIER_ENABLED] = snapshot.humanizerProfile.bezierEnabled
+            preferences[KEY_HUMANIZER_BEZIER_CURVATURE] = snapshot.humanizerProfile.bezierCurvatureRatio
+
+            preferences[KEY_TOUCH_GRACE_PAUSE_ENABLED] = snapshot.touchGracePauseSettings.enabled
+            preferences[KEY_TOUCH_GRACE_PAUSE_DURATION_MS] = snapshot.touchGracePauseSettings.pauseDurationMs
+
+            preferences[KEY_WATCHDOG_ENABLED] = snapshot.freezeWatchdogSettings.enabled
+            preferences[KEY_WATCHDOG_TIMEOUT_SEC] = snapshot.freezeWatchdogSettings.timeoutSeconds
+            preferences[KEY_WATCHDOG_RECOVERY_GROUP_ID] = snapshot.freezeWatchdogSettings.recoveryGroupId
+            preferences[KEY_WATCHDOG_PAUSE_ON_FREEZE] = snapshot.freezeWatchdogSettings.pauseOnFreeze
+
+            preferences[KEY_STEP_CONFIRM_ENABLED] = snapshot.stepConfirmSettings.enabled
+            preferences[KEY_STEP_CONFIRM_MAX_WAIT_MS] = snapshot.stepConfirmSettings.maxWaitMs
+
+            preferences[KEY_SAFETY_GUARD_ENABLED] = snapshot.safetyGuardSettings.enabled
+            preferences[KEY_SAFETY_GUARD_COUNTER_NAME] = snapshot.safetyGuardSettings.watchedCounterName.trim()
+            preferences[KEY_SAFETY_GUARD_MAX_VALUE] = snapshot.safetyGuardSettings.maxCounterValue
+            preferences[KEY_SAFETY_GUARD_STOP_ON_CAP] = snapshot.safetyGuardSettings.stopOnCap
+
+            if (trimmedPinnedCounter.isEmpty()) preferences.remove(KEY_MINI_HUD_PINNED_COUNTER)
+            else preferences[KEY_MINI_HUD_PINNED_COUNTER] = trimmedPinnedCounter
+
+            if (normalizedPinnedKeys.isEmpty()) preferences.remove(KEY_PINNED_SCENARIO_KEYS)
+            else preferences[KEY_PINNED_SCENARIO_KEYS] = normalizedPinnedKeys
+
+            if (normalizedTags.isEmpty()) preferences.remove(KEY_SCENARIO_TAGS)
+            else preferences[KEY_SCENARIO_TAGS] = encodeScenarioTags(normalizedTags)
         }
     }
 }

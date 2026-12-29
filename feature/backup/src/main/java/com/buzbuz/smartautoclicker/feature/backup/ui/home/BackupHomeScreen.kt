@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,13 +62,17 @@ import com.buzbuz.smartautoclicker.feature.backup.ui.common.BackupButtonHeight
 import com.buzbuz.smartautoclicker.feature.backup.ui.common.BackupContentMaxWidth
 import com.buzbuz.smartautoclicker.feature.backup.ui.common.BackupNote
 
-/** Entry point of the backup: lets the user choose between exporting and importing scenarios. */
+/** Entry point of the backup: lets the user choose between exporting/importing scenarios and JSON tools. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupHomeScreen(
     onNavigateUp: () -> Unit,
     onExportClick: () -> Unit,
     onImportClick: () -> Unit,
+    onExportSettingsClick: () -> Unit,
+    onImportSettingsClick: () -> Unit,
+    onCopyAiPromptClick: () -> Unit,
+    onImportRawJsonClick: () -> Unit,
     modifier: Modifier = Modifier,
     uiState: BackupHomeUiState = BackupHomeUiState(),
 ) {
@@ -126,6 +131,44 @@ internal fun BackupHomeScreen(
                 ) {
                     OutlinedButton(onClick = onImportClick, modifier = ButtonModifier) {
                         Text(text = stringResource(R.string.backup_home_import_button))
+                    }
+                }
+                BackupActionCard(
+                    icon = R.drawable.backup_ic_file,
+                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    title = stringResource(R.string.backup_home_json_card_title),
+                    description = stringResource(R.string.backup_home_json_card_desc),
+                ) {
+                    val jsonActionsEnabled = !uiState.isJsonOperationInProgress
+                    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+                        FilledTonalButton(
+                            onClick = onExportSettingsClick,
+                            enabled = jsonActionsEnabled,
+                            modifier = ButtonModifier,
+                        ) {
+                            Text(text = stringResource(R.string.backup_home_export_settings_button))
+                        }
+                        OutlinedButton(
+                            onClick = onImportSettingsClick,
+                            enabled = jsonActionsEnabled,
+                            modifier = ButtonModifier,
+                        ) {
+                            Text(text = stringResource(R.string.backup_home_import_settings_button))
+                        }
+                        FilledTonalButton(
+                            onClick = onCopyAiPromptClick,
+                            modifier = ButtonModifier,
+                        ) {
+                            Text(text = stringResource(R.string.backup_home_copy_ai_prompt_button))
+                        }
+                        OutlinedButton(
+                            onClick = onImportRawJsonClick,
+                            enabled = jsonActionsEnabled,
+                            modifier = ButtonModifier,
+                        ) {
+                            Text(text = stringResource(R.string.backup_home_import_raw_json_button))
+                        }
                     }
                 }
                 BackupNote(
@@ -232,7 +275,15 @@ private val ButtonModifier = Modifier.fillMaxWidth().heightIn(min = BackupButton
 private fun BackupHomeScreenPreview() {
     KlickrTheme(dynamicColor = false) {
         Surface {
-            BackupHomeScreen(onNavigateUp = {}, onExportClick = {}, onImportClick = {})
+            BackupHomeScreen(
+                onNavigateUp = {},
+                onExportClick = {},
+                onImportClick = {},
+                onExportSettingsClick = {},
+                onImportSettingsClick = {},
+                onCopyAiPromptClick = {},
+                onImportRawJsonClick = {},
+            )
         }
     }
 }

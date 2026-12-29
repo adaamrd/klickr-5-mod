@@ -28,6 +28,7 @@ import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSetting
 import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.core.settings.engine.data.ScenarioSortSettingsDataSource
 import com.buzbuz.smartautoclicker.core.settings.engine.data.SettingsDataSource
+import com.buzbuz.smartautoclicker.core.settings.engine.data.SettingsSnapshotCodec
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +85,11 @@ internal class SettingsRepositoryImpl @Inject constructor(
         dataSource.isAutoGrantWirelessBackupEnabled()
             .stateIn(coroutineScope, SharingStarted.Eagerly, false)
     override val isAutoGrantWirelessBackupEnabledFlow: Flow<Boolean> = _isAutoGrantWirelessBackupEnabledFlow
+
+    private val _isVolumeKeyToggleEnabledFlow: StateFlow<Boolean> =
+        dataSource.isVolumeKeyToggleEnabled()
+            .stateIn(coroutineScope, SharingStarted.Eagerly, false)
+    override val isVolumeKeyToggleEnabledFlow: Flow<Boolean> = _isVolumeKeyToggleEnabledFlow
 
     private val _isAdaptiveFpsEnabledFlow: StateFlow<Boolean> = dataSource.isAdaptiveFpsEnabled()
         .stateIn(coroutineScope, SharingStarted.Eagerly, true)
@@ -219,6 +225,16 @@ internal class SettingsRepositoryImpl @Inject constructor(
     }
 
 
+    override fun isVolumeKeyToggleEnabled(): Boolean =
+        _isVolumeKeyToggleEnabledFlow.value
+
+    override fun toggleVolumeKeyToggle() {
+        coroutineScope.launch {
+            dataSource.toggleVolumeKeyToggle()
+        }
+    }
+
+
     override fun isAdaptiveFpsEnabled(): Boolean =
         _isAdaptiveFpsEnabledFlow.value
 
@@ -338,6 +354,18 @@ internal class SettingsRepositoryImpl @Inject constructor(
         coroutineScope.launch {
             dataSource.recordBackupCompleted(timestampMs, sizeBytes)
         }
+    }
+
+    override suspend fun exportSettingsJson(): String =
+        SettingsSnapshotCodec.encode(dataSource.readSnapshot())
+
+    override suspend fun importSettingsJson(rawJson: String): Result<Unit> {
+        val snapshot = SettingsSnapshotCodec.decode(
+            rawJson = rawJson,
+            defaultForceEntireScreen = SettingsDataSource.defaultForceEntireScreen,
+        ).getOrElse { return Result.failure(it) }
+        dataSource.applySnapshot(snapshot)
+        return Result.success(Unit)
     }
 
 

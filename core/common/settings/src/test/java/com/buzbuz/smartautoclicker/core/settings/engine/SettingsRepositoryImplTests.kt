@@ -52,6 +52,7 @@ class SettingsRepositoryImplTests {
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
     private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
     private val autoGrantWirelessBackupEnabledFlow = MutableStateFlow(false)
+    private val volumeKeyToggleEnabledFlow = MutableStateFlow(false)
     private val adaptiveFpsEnabledFlow = MutableStateFlow(true)
     private val humanizerProfileFlow = MutableStateFlow(HumanizerProfile())
     private val touchGracePauseSettingsFlow = MutableStateFlow(TouchGracePauseSettings())
@@ -80,6 +81,7 @@ class SettingsRepositoryImplTests {
         every { mockDataSource.showOnLockScreen() } returns showOnLockScreenFlow
         every { mockDataSource.isAutoAccessibilityEnabled() } returns autoAccessibilityEnabledFlow
         every { mockDataSource.isAutoGrantWirelessBackupEnabled() } returns autoGrantWirelessBackupEnabledFlow
+        every { mockDataSource.isVolumeKeyToggleEnabled() } returns volumeKeyToggleEnabledFlow
         every { mockDataSource.isAdaptiveFpsEnabled() } returns adaptiveFpsEnabledFlow
         every { mockDataSource.humanizerProfile() } returns humanizerProfileFlow
         every { mockDataSource.touchGracePauseSettings() } returns touchGracePauseSettingsFlow
@@ -351,5 +353,57 @@ class SettingsRepositoryImplTests {
         coVerify(exactly = 1) { mockDataSource.toggleScenarioPinned("smart/1") }
         coVerify(exactly = 1) { mockDataSource.setScenarioTags("smart/1", listOf("ranked")) }
         coVerify(exactly = 1) { mockDataSource.recordBackupCompleted(999L, 4_096L) }
+    }
+
+    @Test
+    fun `isVolumeKeyToggleEnabled defaults to false reflects updates and toggles`() = runTest {
+        assertFalse(repository.isVolumeKeyToggleEnabled())
+
+        volumeKeyToggleEnabledFlow.value = true
+        assertTrue(repository.isVolumeKeyToggleEnabled())
+        assertTrue(repository.isVolumeKeyToggleEnabledFlow.first())
+
+        repository.toggleVolumeKeyToggle()
+        coVerify(exactly = 1) { mockDataSource.toggleVolumeKeyToggle() }
+    }
+
+    @Test
+    fun `exportSettingsJson encodes snapshot read from dataSource`() = runTest {
+        val snapshot = com.buzbuz.smartautoclicker.core.settings.domain.model.SettingsSnapshot(
+            isVolumeKeyToggleEnabled = true,
+            miniHudPinnedCounterName = "wins",
+        )
+        coEvery { mockDataSource.readSnapshot() } returns snapshot
+
+        val json = repository.exportSettingsJson()
+        val decoded = com.buzbuz.smartautoclicker.core.settings.engine.data.SettingsSnapshotCodec
+            .decode(json)
+            .getOrThrow()
+
+        assertEquals(snapshot, decoded)
+        coVerify(exactly = 1) { mockDataSource.readSnapshot() }
+    }
+
+    @Test
+    fun `importSettingsJson rejects invalid json without calling applySnapshot`() = runTest {
+        val result = repository.importSettingsJson("""{"formatVersion": 99}""")
+
+        assertTrue(result.isFailure)
+        coVerify(exactly = 0) { mockDataSource.applySnapshot(any()) }
+    }
+
+    @Test
+    fun `importSettingsJson decodes valid json and applies snapshot`() = runTest {
+        val snapshot = com.buzbuz.smartautoclicker.core.settings.domain.model.SettingsSnapshot(
+            isVolumeKeyToggleEnabled = true,
+            isAdaptiveFpsEnabled = false,
+            pinnedScenarioKeys = setOf("smart/5"),
+        )
+        val raw = com.buzbuz.smartautoclicker.core.settings.engine.data.SettingsSnapshotCodec.encode(snapshot)
+
+        val result = repository.importSettingsJson(raw)
+
+        assertTrue(result.isSuccess)
+        coVerify(exactly = 1) { mockDataSource.applySnapshot(snapshot) }
     }
 }

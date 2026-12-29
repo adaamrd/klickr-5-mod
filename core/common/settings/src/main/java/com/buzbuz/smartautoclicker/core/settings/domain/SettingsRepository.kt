@@ -69,6 +69,11 @@ interface SettingsRepository {
     suspend fun awaitAutoGrantWirelessBackupEnabled(): Boolean
     fun toggleAutoGrantWirelessBackup()
 
+    /** Allows toggling play/pause using the hardware Volume Down button while running. False by default. */
+    val isVolumeKeyToggleEnabledFlow: Flow<Boolean>
+    fun isVolumeKeyToggleEnabled(): Boolean
+    fun toggleVolumeKeyToggle()
+
     /** Allows adaptive frame rate throttling during detection. True by default. */
     val isAdaptiveFpsEnabledFlow: Flow<Boolean>
     fun isAdaptiveFpsEnabled(): Boolean
@@ -141,6 +146,12 @@ interface SettingsRepository {
 
     /** Record metadata for a completed backup export. Negative values are clamped to 0. */
     fun recordBackupCompleted(timestampMs: Long, sizeBytes: Long)
+
+    /** Export user settings as a portable JSON document (excludes secrets, checkpoints, and backup metadata). */
+    suspend fun exportSettingsJson(): String
+
+    /** Validate and atomically apply user settings from a JSON document produced by [exportSettingsJson]. */
+    suspend fun importSettingsJson(rawJson: String): Result<Unit>
 
     /** Time when the user dismissed the reminder of the Pro purchase grace period, in epoch ms. 0 if never. */
     val proGraceReminderDismissedAtMs: Flow<Long>

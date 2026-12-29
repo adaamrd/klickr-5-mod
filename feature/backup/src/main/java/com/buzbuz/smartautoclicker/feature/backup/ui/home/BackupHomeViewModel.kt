@@ -19,23 +19,40 @@ package com.buzbuz.smartautoclicker.feature.backup.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
+import com.buzbuz.smartautoclicker.core.base.di.Dispatcher
+import com.buzbuz.smartautoclicker.core.base.di.HiltCoroutineDispatchers
 import com.buzbuz.smartautoclicker.core.common.backup.BackupRepository
 import com.buzbuz.smartautoclicker.core.common.backup.model.ScenarioKey
+import com.buzbuz.smartautoclicker.core.display.config.DisplayConfigManager
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
+import com.buzbuz.smartautoclicker.feature.backup.domain.AiScenarioPromptBuilder
 import com.buzbuz.smartautoclicker.feature.backup.domain.GetExportableScenariosUseCase
+import com.buzbuz.smartautoclicker.feature.backup.domain.RawJsonScenarioZipper
 
 import dagger.hilt.android.lifecycle.HiltViewModel
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,13 +60,25 @@ import java.util.TimeZone
 
 import javax.inject.Inject
 
-/** Supplies last-backup metadata and read-only total estimated export size for [BackupHomeScreen]. */
+/** One-shot outcomes emitted by [BackupHomeViewModel] for settings/raw JSON actions. */
+sealed interface BackupHomeEvent {
+    data object SettingsExported : BackupHomeEvent
+    data object SettingsExportFailed : BackupHomeEvent
+    data object SettingsImported : BackupHomeEvent
+    data object SettingsImportFailed : BackupHomeEvent
+    data class OpenRawJsonImport(val tempZipFile: File) : BackupHomeEvent
+    data object RawJsonImportFailed : BackupHomeEvent
+}
+
+/** Supplies backup metadata, estimated export size, and JSON import/export operations for [BackupHomeScreen]. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class BackupHomeViewModel @Inject constructor(
     getExportableScenarios: GetExportableScenariosUseCase,
     private val backupRepository: BackupRepository,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
+    private val displayConfigManager: DisplayConfigManager,
+    @Dispatcher(HiltCoroutineDispatchers.IO) private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private sealed interface ExportSizeEstimateState {
@@ -57,6 +86,10 @@ class BackupHomeViewModel @Inject constructor(
         data class Ready(val bytes: Long) : ExportSizeEstimateState
         data object Unavailable : ExportSizeEstimateState
     }
+
+    private val isJsonOperationInProgress = MutableStateFlow(false)
+    private val _events = Channel<BackupHomeEvent>(Channel.BUFFERED)
+    val events: Flow<BackupHomeEvent> = _events.receiveAsFlow()
 
     private val exportSizeEstimate: StateFlow<ExportSizeEstimateState> = getExportableScenarios()
         .map { exportable -> exportable.scenarios.map { it.key } }
@@ -88,7 +121,8 @@ class BackupHomeViewModel @Inject constructor(
         settingsRepository.lastBackupTimestampMsFlow,
         settingsRepository.lastBackupSizeBytesFlow,
         exportSizeEstimate,
-    ) { timestampMs, sizeBytes, estimate ->
+        isJsonOperationInProgress,
+    ) { timestampMs, sizeBytes, estimate, jsonBusy ->
         val safeTimestampMs = timestampMs.coerceAtLeast(0L)
         val safeSizeBytes = sizeBytes.coerceAtLeast(0L)
         BackupHomeUiState(
@@ -101,12 +135,110 @@ class BackupHomeViewModel @Inject constructor(
             isEstimatingExportSize = estimate is ExportSizeEstimateState.Calculating,
             formattedEstimatedExportSize =
                 (estimate as? ExportSizeEstimateState.Ready)?.let { formatBackupSize(it.bytes) },
+            isJsonOperationInProgress = jsonBusy,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = BackupHomeUiState(),
     )
+
+    fun buildAiScenarioPrompt(): String {
+        val sizePx = displayConfigManager.displayConfig.sizePx
+        return AiScenarioPromptBuilder.buildPrompt(sizePx.x, sizePx.y)
+    }
+
+    fun exportSettings(openOutputStream: () -> OutputStream?) {
+        if (!isJsonOperationInProgress.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val json = settingsRepository.exportSettingsJson()
+                withContext(ioDispatcher) {
+                    val outputStream = openOutputStream()
+                        ?: throw IOException("Unable to open settings export destination.")
+                    outputStream.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    }
+                }
+                _events.send(BackupHomeEvent.SettingsExported)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _events.send(BackupHomeEvent.SettingsExportFailed)
+            } finally {
+                isJsonOperationInProgress.value = false
+            }
+        }
+    }
+
+    fun importSettings(openInputStream: () -> InputStream?) {
+        if (!isJsonOperationInProgress.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val rawJson = withContext(ioDispatcher) {
+                    val inputStream = openInputStream()
+                        ?: throw IOException("Unable to open settings import source.")
+                    inputStream.use { stream -> readUtf8WithLimit(stream, MAX_JSON_FILE_BYTES) }
+                }
+                val result = settingsRepository.importSettingsJson(rawJson)
+                if (result.isSuccess) {
+                    _events.send(BackupHomeEvent.SettingsImported)
+                } else {
+                    _events.send(BackupHomeEvent.SettingsImportFailed)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _events.send(BackupHomeEvent.SettingsImportFailed)
+            } finally {
+                isJsonOperationInProgress.value = false
+            }
+        }
+    }
+
+    fun prepareRawJsonImport(openInputStream: () -> InputStream?, cacheDir: File) {
+        if (!isJsonOperationInProgress.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val tempZipResult = withContext(ioDispatcher) {
+                    val inputStream = openInputStream()
+                        ?: return@withContext Result.failure<File>(IOException("Unable to open scenario JSON source."))
+                    val rawJson = inputStream.use { stream -> readUtf8WithLimit(stream, MAX_JSON_FILE_BYTES) }
+                    RawJsonScenarioZipper.wrapToTempZipFile(rawJson, cacheDir)
+                }
+                tempZipResult.fold(
+                    onSuccess = { zipFile -> _events.send(BackupHomeEvent.OpenRawJsonImport(zipFile)) },
+                    onFailure = { _events.send(BackupHomeEvent.RawJsonImportFailed) },
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _events.send(BackupHomeEvent.RawJsonImportFailed)
+            } finally {
+                isJsonOperationInProgress.value = false
+            }
+        }
+    }
+}
+
+private const val MAX_JSON_FILE_BYTES = 5 * 1024 * 1024
+private const val READ_BUFFER_BYTES = 8 * 1024
+
+private fun readUtf8WithLimit(inputStream: InputStream, maxBytes: Int): String {
+    val buffer = ByteArray(READ_BUFFER_BYTES)
+    val output = ByteArrayOutputStream()
+    var totalRead = 0
+    while (true) {
+        val read = inputStream.read(buffer)
+        if (read < 0) break
+        totalRead += read
+        if (totalRead > maxBytes) {
+            throw IOException("JSON file exceeds maximum supported size of $maxBytes bytes.")
+        }
+        output.write(buffer, 0, read)
+    }
+    return output.toString(Charsets.UTF_8.name())
 }
 
 private fun Collection<ScenarioKey>.idsOf(type: ScenarioKey.Type): List<Long> =

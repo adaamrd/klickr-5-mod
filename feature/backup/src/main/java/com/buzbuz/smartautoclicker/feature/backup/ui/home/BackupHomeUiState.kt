@@ -35,4 +35,5 @@ data class BackupHomeUiState(
     val estimatedExportSizeBytes: Long? = null,
     val isEstimatingExportSize: Boolean = true,
     val formattedEstimatedExportSize: String? = null,
+    val isJsonOperationInProgress: Boolean = false,
 )

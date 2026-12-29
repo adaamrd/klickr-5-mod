@@ -416,3 +416,42 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
   - `feature/launcher/.../SettingsScreen.kt`: Added `verticalAlignment = Alignment.CenterVertically` to the three 2-button rows in `WirelessAdbCard`, plus `horizontalScroll(rememberScrollState())`, `maxLines = 1`, `softWrap = false` on ADB command text so `WRITE_SECURE_SETTINGS` never wraps mid-word.
   - `core/common/adb-auth/src/main/AndroidManifest.xml`: Added `<queries>` entry for `moe.shizuku.privileged.api` for Android 11+ package visibility across non-HyperOS ROMs.
   - `feature/launcher/src/main/res/values/strings.xml` & `values-ar/strings.xml`: Shortened `button_wireless_start`, `button_wireless_open_settings`, and `button_wireless_grant_paired` so 2-button rows fit cleanly on one line.
+
+---
+
+## 13. Phase 5 Settings Polish, Auto-Reconnect, In-App Language & ADB Actions (S5.1–S5.4, 2026-12-29)
+
+- **Branch:** `mod-5.0.0-beta01` (base `436a2a5`, `26 files changed, 2174 insertions(+), 171 deletions(-)`)
+- **Atomic Commits:**
+  - `7d93fe3` `fix(accessibility): cycle killed service and add silent Shizuku fallback` (`17` files)
+  - `1bce918` `feat(i18n): add in-app language picker and localize settings feedback` (`10` files)
+  - `d65e51c` `feat(settings): turn ADB grant commands into action buttons` (`11` files)
+  - `6f3ff0a` `polish(settings): wrap Mini-HUD field in card and auto-collapse Wireless card` (`3` files)
+- **Summary of S5.1–S5.4:**
+  - **S5.1:** Added `AutoAccessibilityEnableResult.Restarted`, pure `removeAccessibilityService(...)`, and `Mutex`-serialized suspending `ensureEnabled(forceCycle, cycleDelayMs = 500L, cooldownMs = 10_000L)` with `NonCancellable` restore (cooldown gates only the remove/re-append cycle so `ACCESSIBILITY_ENABLED = 0` is still flipped to `1`). Added DataStore toggle `isAutoGrantWirelessBackupEnabled` (default `false`). Updated `ScenarioViewModel` with silent Shizuku fallback when `READY && hasPermission()` (60s cooldown, never prompts on `PERMISSION_REQUIRED`) and opt-in Wireless backup fallback when Shizuku is not `READY` and `Idle` (independent 60s cooldown). Updated `QSTileLauncherViewModel` and `SettingsViewModel` to force-cycle when stopped and poll up to `1_500L` ms in `150L` ms steps (`cooldownMs = 0L` on manual taps; never emits contradictory "already enabled" while stopped).
+  - **S5.2:** Added `libs.androidx.appCompat` to `feature/launcher/build.gradle.kts`, `androidResources { generateLocaleConfig = true }` to `smartautoclicker/build.gradle.kts`, `smartautoclicker/src/main/res/resources.properties` (`unqualifiedResLocale=en`), and `AppLocalesMetadataHolderService` (`enabled="false"`, `exported="false"`, `autoStoreLocales="true"`) to `smartautoclicker/src/main/AndroidManifest.xml`. Converted `AutoAccessibilityFeedback` to `@StringRes` + `FeedbackArg` (zero `context.getString` or hardcoded English feedback strings left in `SettingsViewModel`; `HYPEROS_SECURITY_GUIDANCE` preserved). Added `LanguageSelectorField` (`SelectorField` + `ChoiceDialog` + `RadioButtonField`) under `Interface` with `System default` (`getEmptyLocaleList()`), `العربية`, and `English`.
+  - **S5.3:** Added allowlisted `enum class GrantCommandType` (`WRITE_SECURE_SETTINGS`, `ACCESS_RESTRICTED_SETTINGS`, `RUN_ANY_IN_BACKGROUND`), `ShizukuPrivilegeGranter.grantSinglePrivilege(type)`, and `ShizukuShellUserService.buildGrantCommand(packageName, type)` (reusing `SAFE_PACKAGE_NAME_REGEX`; no arbitrary shell runner). Converted `AdbCommandsCard` to 3 compact action buttons with honest status badges (live `Boolean` for `WRITE_SECURE_SETTINGS`; neutral until session-verified `Success` for `appops`), keeping raw single-line horizontally scrollable commands and `Copy all commands` inside a collapsed-by-default expandable row (preserving `436a2a5`).
+  - **S5.4:** Wrapped the `Mini-HUD pinned counter` `TextInputField` in an outlined `ContentCard` (`Mini-HUD` / `اللوحة المصغرة`). Made `WirelessAdbCard` collapsible, defaulting collapsed when `shizukuStatus == READY || hasWriteSecureSettingsPermission`, respecting manual override while `Idle`, and auto-expanding whenever `wirelessState !is WirelessPairingState.Idle`.
+- **Forbidden Paths & R8 Check:**
+  - Zero changes in `core/smart/detection/**`, `gradle/libs.versions.toml`, `build-logic/`, `core/smart/database/**`, `core/common/backup/**`, `core/common/intents/**`, `smartautoclicker/proguard-rules.pro`, or `.github/workflows/`.
+  - `0` `::` callable references passed to `data class` constructors.
+- **Verification Gates (`436a2a5..HEAD`, Mode A — no keystore/Drive, no `assembleFDroidRelease`, `-PabiFilters=arm64-v8a`):**
+  - `python3 scripts/static_gate.py --mode strict --cpp-unlocked`: exit `0`, `RESULT: PASS` (`agents-budget` `42/150` lines / `6747/24576` bytes, `cpp-lock` explicitly unlocked, `schema-lock` `DATABASE_VERSION=29`, `app-id-lock` `"com.buzbuz.smartautoclicker"`, `conscrypt-version` `2.10.0`, `secret-hygiene` `0`, `r8-callable-ref` `0`).
+  - XML validation: exit `0`, `PASS` — `feature/launcher/src/main/res/values/strings.xml` (`212` strings, `0` dups, all `41` added EN keys `translatable="false"`), `values-ar/strings.xml` (`xmlns:tools`, `212` strings, `0` dups, all `41` matching AR keys `tools:ignore="ExtraTranslation"`, matching placeholders), `smartautoclicker/src/main/AndroidManifest.xml` (valid, `AppLocalesMetadataHolderService` verified).
+  - Code review: `PASS` (S5.1 `NonCancellable` restore / cooldown master-on / silent Shizuku / Wireless gating / polling; S5.2 locale config / `resources.properties` / `AppLocalesMetadataHolderService` / zero hardcoded English feedback; S5.3 allowlisted `GrantCommandType` / honest badges / collapsed raw commands; S5.4 `ContentCard` & `WirelessAdbCard` collapse logic; R8 clean).
+  - Compile-first (`compileFDroidDebugKotlin` on `:core:common:permissions`, `:core:common:adb-auth`, `:core:common:settings`, `:feature:quick-settings-tile`, `:feature:launcher`, `:smartautoclicker`): exit `0`, `BUILD SUCCESSFUL in 1m` (`499 actionable tasks: 499 up-to-date`).
+  - Unit tests (`testFDroidDebugUnitTest`): exit `0`, `BUILD SUCCESSFUL in 5m 14s` (`853 actionable tasks: 291 executed, 63 from cache, 499 up-to-date`), **39 suites / 521 tests / 0 failures / 0 errors / 0 skipped**:
+    - `core/common/permissions`: `8` suites, `86` tests, `0` fail, `0` err, `0` skip
+    - `core/common/adb-auth`: `6` suites, `50` tests, `0` fail, `0` err, `0` skip
+    - `core/common/settings`: `2` suites, `45` tests, `0` fail, `0` err, `0` skip
+    - `feature/quick-settings-tile`: `2` suites, `54` tests, `0` fail, `0` err, `0` skip
+    - `feature/launcher`: `18` suites, `234` tests, `0` fail, `0` err, `0` skip
+    - `smartautoclicker`: `3` suites, `52` tests, `0` fail, `0` err, `0` skip
+  - Lint (`lintFDroidDebug`): exit `0`, `BUILD SUCCESSFUL in 4m 2s` (`858 actionable tasks: 435 executed, 23 from cache, 400 up-to-date`), `0` errors, `0` `MissingTranslation`, `0` `ExtraTranslation`:
+    - `:core:common:adb-auth`: `0` errors, `5` warnings (`InlinedApi`: `2`, `TrustAllX509TrustManager`: `3`)
+    - `:feature:launcher`: `0` errors, `3` warnings (`TrustAllX509TrustManager`: `3`)
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429` on the initial compile attempt (exit `1`); `@verifier` used a temporary scratch `/tmp/maven-mirror.init.gradle` redirecting Maven Central to `https://maven-central.storage-download.googleapis.com/maven2/` (keeping `gradlePluginPortal()` for `build-logic` `pluginManagement`). First mirrored compile hit the 10-min timeout at `:core:smart:database:kspFDroidDebugKotlin`, rerun succeeded (`exit 0`), and `/tmp/maven-mirror.init.gradle` was removed afterward.
+- **Next Step (Mode A):**
+  - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and run `static_gate.py --mode strict --cpp-unlocked --apk`.
+

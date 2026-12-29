@@ -34,6 +34,20 @@ import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeG
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentConfigStore
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentOverlayLauncher
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentRunState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentSecretVault
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentServiceBridge
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiAgentDefaults
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiClientResult
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiProviderClient
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiProviderType
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.LiveAiAgentController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.LoopbackBridgeController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutine
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutineEngine
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.RoutineJsonCodec
 import com.buzbuz.smartautoclicker.core.common.backup.BackupRepository
 import com.buzbuz.smartautoclicker.core.common.backup.model.ExportProgress
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
@@ -100,6 +114,15 @@ class SettingsViewModel @Inject constructor(
     private val dumbRepository: IDumbRepository,
     private val displayConfigManager: DisplayConfigManager,
     private val syncFileWriter: SyncFileWriter,
+    private val agentConfigStore: AgentConfigStore,
+    private val agentSecretVault: AgentSecretVault,
+    private val aiProviderClient: AiProviderClient,
+    private val routineJsonCodec: RoutineJsonCodec,
+    private val agentServiceBridge: AgentServiceBridge,
+    private val offlineUiRoutineEngine: OfflineUiRoutineEngine,
+    private val liveAiAgentController: LiveAiAgentController,
+    private val loopbackBridgeController: LoopbackBridgeController,
+    private val agentOverlayLauncher: AgentOverlayLauncher,
 ) : ViewModel() {
 
     private val appVersion: String = appVersionProvider.getAppVersion()
@@ -128,8 +151,15 @@ class SettingsViewModel @Inject constructor(
     private val persistentCountersActionState: MutableStateFlow<PersistentCountersActionState> =
         MutableStateFlow(PersistentCountersActionState())
 
+    private val aiAgentVaultState: MutableStateFlow<AiAgentVaultState> =
+        MutableStateFlow(readAiAgentVaultState())
+
+    private val aiAgentActionState: MutableStateFlow<AiAgentActionState> =
+        MutableStateFlow(AiAgentActionState(isOverlayShowing = agentOverlayLauncher.isOverlayShowing()))
+
     private var reconnectJob: Job? = null
     private var loadPersistentCountersJob: Job? = null
+    private var lastAiConfigUpdateJob: Job? = null
 
     private val latestHumanizerProfile: MutableStateFlow<HumanizerProfile> =
         MutableStateFlow(HumanizerProfile())
@@ -240,6 +270,46 @@ class SettingsViewModel @Inject constructor(
             )
         }
 
+    private val aiAgentUiState: Flow<AiAgentUiState> =
+        combine(
+            agentConfigStore.config,
+            aiAgentVaultState,
+            aiAgentActionState,
+            combine(
+                loopbackBridgeController.isRunning,
+                loopbackBridgeController.boundPort,
+            ) { isRunning, boundPort ->
+                isRunning to boundPort
+            },
+            combine(
+                agentServiceBridge.isAttached,
+                liveAiAgentController.state,
+                offlineUiRoutineEngine.state,
+            ) { isAttached, liveState, routineState ->
+                Triple(isAttached, liveState, routineState)
+            },
+        ) { config, vaultState, actionState, (bridgeRunning, bridgeBoundPort), (isAttached, liveState, routineState) ->
+            AiAgentUiState(
+                providerType = config.providerType,
+                baseUrl = config.baseUrl,
+                modelName = config.modelName,
+                maxSteps = config.maxSteps,
+                hasApiKey = vaultState.hasApiKey,
+                isTestingConnection = actionState.isTestingConnection,
+                bridgeEnabled = config.bridgeEnabled,
+                bridgePort = config.bridgePort,
+                bridgeRunning = bridgeRunning,
+                bridgeBoundPort = bridgeBoundPort,
+                hasBearerToken = vaultState.hasBearerToken,
+                maskedBearerTokenPreview = vaultState.maskedBearerTokenPreview,
+                routines = config.routines,
+                isServiceConnected = isAttached,
+                isOverlayShowing = actionState.isOverlayShowing,
+                agentRunState = selectActiveRunState(liveState, routineState),
+                feedback = actionState.feedback,
+            )
+        }
+
     init {
         viewModelScope.launch {
             revenueRepository.proStatus.collect { status -> proCheck.update { check -> check.resetFor(status) } }
@@ -289,7 +359,8 @@ class SettingsViewModel @Inject constructor(
             combine(multiUserState, persistentCountersUiState) { multiUser, persistentCounters ->
                 multiUser to persistentCounters
             },
-        ) { (switchItems, isPrivacySettingRequired, pro), missingPermissions, (autoAccessibility, engineReliability), (multiUser, persistentCounters) ->
+            aiAgentUiState,
+        ) { (switchItems, isPrivacySettingRequired, pro), missingPermissions, (autoAccessibility, engineReliability), (multiUser, persistentCounters), aiAgent ->
             SettingsUiState(
                 switches = switchItems,
                 showPrivacySettings = isPrivacySettingRequired,
@@ -300,6 +371,7 @@ class SettingsViewModel @Inject constructor(
                 engineReliability = engineReliability,
                 multiUser = multiUser,
                 persistentCounters = persistentCounters,
+                aiAgent = aiAgent,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -763,6 +835,363 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
+    fun launchAiAgentOverlay() {
+        if (!agentServiceBridge.isAttached.value) {
+            aiAgentActionState.update { it.copy(isOverlayShowing = false) }
+            setAiAgentFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_ai_agent_service_not_connected,
+                    tone = FeedbackTone.WARNING,
+                )
+            )
+            return
+        }
+        val shown = agentOverlayLauncher.showOverlay()
+        aiAgentActionState.update { it.copy(isOverlayShowing = shown) }
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = if (shown) {
+                    R.string.feedback_ai_agent_overlay_launched
+                } else {
+                    R.string.feedback_ai_agent_overlay_failed
+                },
+                tone = if (shown) FeedbackTone.SUCCESS else FeedbackTone.WARNING,
+            )
+        )
+    }
+
+    fun selectAiProvider(providerType: AiProviderType) {
+        enqueueAiConfigUpdate {
+            agentConfigStore.updateProvider(
+                providerType = providerType,
+                baseUrl = providerType.defaultBaseUrl,
+                modelName = providerType.defaultModelName,
+            )
+        }
+    }
+
+    fun updateAiBaseUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        enqueueAiConfigUpdate {
+            agentConfigStore.updateBaseUrl(trimmed)
+        }
+    }
+
+    fun updateAiModelName(model: String) {
+        val trimmed = model.trim()
+        if (trimmed.isEmpty()) return
+        enqueueAiConfigUpdate {
+            agentConfigStore.updateModelName(trimmed)
+        }
+    }
+
+    fun updateAiMaxSteps(maxSteps: Int) {
+        val clamped = maxSteps.coerceIn(AiAgentDefaults.MIN_MAX_STEPS, AiAgentDefaults.MAX_MAX_STEPS)
+        enqueueAiConfigUpdate {
+            agentConfigStore.updateMaxSteps(clamped)
+        }
+    }
+
+    fun saveAiApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            setAiAgentFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_ai_agent_api_key_empty,
+                    tone = FeedbackTone.WARNING,
+                )
+            )
+            return
+        }
+        agentSecretVault.setApiKey(trimmed)
+        refreshAiAgentVaultState()
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_ai_agent_api_key_saved,
+                tone = FeedbackTone.SUCCESS,
+            )
+        )
+    }
+
+    fun clearAiApiKey() {
+        agentSecretVault.clearApiKey()
+        refreshAiAgentVaultState()
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_ai_agent_api_key_cleared,
+                tone = FeedbackTone.INFO,
+            )
+        )
+    }
+
+    fun testAiConnection() {
+        if (aiAgentActionState.value.isTestingConnection) return
+        aiAgentActionState.update { it.copy(isTestingConnection = true) }
+        viewModelScope.launch {
+            var apiKey: String? = null
+            var bearerToken: String? = null
+            try {
+                lastAiConfigUpdateJob?.join()
+                val config = agentConfigStore.getConfig()
+                apiKey = agentSecretVault.getApiKey()
+                bearerToken = agentSecretVault.getBearerToken()
+                if (config.providerType.requiresApiKey && apiKey.isNullOrBlank()) {
+                    setAiAgentFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_ai_agent_api_key_required,
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                    return@launch
+                }
+                when (val result = aiProviderClient.testConnection(config, apiKey)) {
+                    is AiClientResult.Success -> {
+                        val safeMessage = sanitizeSecretText(result.value, apiKey, bearerToken)
+                        setAiAgentFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_ai_agent_test_succeeded,
+                                formatArgs = listOf(FeedbackArg.Text(safeMessage)),
+                                tone = FeedbackTone.SUCCESS,
+                            )
+                        )
+                    }
+
+                    is AiClientResult.Error -> {
+                        val safeMessage = sanitizeSecretText(result.message, apiKey, bearerToken)
+                        setAiAgentFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_ai_agent_test_failed,
+                                formatArgs = listOf(FeedbackArg.Text(safeMessage)),
+                                tone = FeedbackTone.ERROR,
+                            )
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                val safeMessage = sanitizeSecretText(
+                    ex.message ?: ex.javaClass.simpleName,
+                    apiKey ?: agentSecretVault.getApiKey(),
+                    bearerToken ?: agentSecretVault.getBearerToken(),
+                )
+                setAiAgentFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_ai_agent_test_failed,
+                        formatArgs = listOf(FeedbackArg.Text(safeMessage)),
+                        tone = FeedbackTone.ERROR,
+                    )
+                )
+            } finally {
+                aiAgentActionState.update { it.copy(isTestingConnection = false) }
+            }
+        }
+    }
+
+    fun setAiBridgeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            lastAiConfigUpdateJob?.join()
+            agentConfigStore.updateBridgeEnabled(enabled)
+            if (enabled) {
+                agentSecretVault.getOrCreateBearerToken()
+                refreshAiAgentVaultState()
+                val port = agentConfigStore.getConfig().bridgePort
+                    .coerceIn(AiAgentDefaults.MIN_BRIDGE_PORT, AiAgentDefaults.MAX_BRIDGE_PORT)
+                loopbackBridgeController.start(port).fold(
+                    onSuccess = { boundPort ->
+                        setAiAgentFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_ai_agent_bridge_started,
+                                formatArgs = listOf(FeedbackArg.Number(boundPort)),
+                                tone = FeedbackTone.SUCCESS,
+                            )
+                        )
+                    },
+                    onFailure = { error ->
+                        agentConfigStore.updateBridgeEnabled(false)
+                        val safeMessage = sanitizeSecretText(
+                            error.message ?: error.javaClass.simpleName,
+                            agentSecretVault.getApiKey(),
+                            agentSecretVault.getBearerToken(),
+                        )
+                        setAiAgentFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_ai_agent_bridge_start_failed,
+                                formatArgs = listOf(FeedbackArg.Text(safeMessage)),
+                                tone = FeedbackTone.ERROR,
+                            )
+                        )
+                    },
+                )
+            } else {
+                loopbackBridgeController.stop()
+                setAiAgentFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_ai_agent_bridge_stopped,
+                        tone = FeedbackTone.INFO,
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateAiBridgePort(port: Int) {
+        val clamped = port.coerceIn(AiAgentDefaults.MIN_BRIDGE_PORT, AiAgentDefaults.MAX_BRIDGE_PORT)
+        enqueueAiConfigUpdate {
+            agentConfigStore.updateBridgePort(clamped)
+            if (loopbackBridgeController.isRunning.value) {
+                loopbackBridgeController.stop()
+                loopbackBridgeController.start(clamped).fold(
+                    onSuccess = { boundPort ->
+                        setAiAgentFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_ai_agent_bridge_restarted,
+                                formatArgs = listOf(FeedbackArg.Number(boundPort)),
+                                tone = FeedbackTone.INFO,
+                            )
+                        )
+                    },
+                    onFailure = { error ->
+                        agentConfigStore.updateBridgeEnabled(false)
+                        val safeMessage = sanitizeSecretText(
+                            error.message ?: error.javaClass.simpleName,
+                            agentSecretVault.getApiKey(),
+                            agentSecretVault.getBearerToken(),
+                        )
+                        setAiAgentFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_ai_agent_bridge_start_failed,
+                                formatArgs = listOf(FeedbackArg.Text(safeMessage)),
+                                tone = FeedbackTone.ERROR,
+                            )
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    /** Returns the raw Bearer token strictly on explicit user Copy button tap; never store in UI state. */
+    fun getBridgeBearerTokenForClipboard(): String {
+        val token = agentSecretVault.getOrCreateBearerToken()
+        refreshAiAgentVaultState()
+        return token
+    }
+
+    fun onBridgeBearerTokenCopied() {
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_ai_agent_token_copied,
+                tone = FeedbackTone.INFO,
+            )
+        )
+    }
+
+    fun regenerateBridgeBearerToken() {
+        agentSecretVault.regenerateBearerToken()
+        refreshAiAgentVaultState()
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_ai_agent_token_regenerated,
+                tone = FeedbackTone.INFO,
+            )
+        )
+    }
+
+    fun importOfflineRoutineJson(rawJson: String): Boolean {
+        if (rawJson.isBlank()) {
+            setAiAgentFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_ai_agent_routine_json_empty,
+                    tone = FeedbackTone.WARNING,
+                )
+            )
+            return false
+        }
+        return routineJsonCodec.decodeRoutine(rawJson).fold(
+            onSuccess = { routine ->
+                enqueueAiConfigUpdate {
+                    agentConfigStore.saveRoutine(routine)
+                }
+                setAiAgentFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_ai_agent_routine_imported,
+                        formatArgs = listOf(FeedbackArg.Text(routine.name)),
+                        tone = FeedbackTone.SUCCESS,
+                    )
+                )
+                true
+            },
+            onFailure = { error ->
+                setAiAgentFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_ai_agent_routine_import_failed,
+                        formatArgs = listOf(FeedbackArg.Text(error.message ?: error.javaClass.simpleName)),
+                        tone = FeedbackTone.ERROR,
+                    )
+                )
+                false
+            },
+        )
+    }
+
+    fun runOfflineRoutine(routine: OfflineUiRoutine) {
+        if (!agentServiceBridge.isAttached.value) {
+            setAiAgentFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_ai_agent_service_not_connected,
+                    tone = FeedbackTone.WARNING,
+                )
+            )
+            return
+        }
+        offlineUiRoutineEngine.startRoutine(routine)
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_ai_agent_routine_started,
+                formatArgs = listOf(FeedbackArg.Text(routine.name)),
+                tone = FeedbackTone.INFO,
+            )
+        )
+    }
+
+    fun deleteOfflineRoutine(routineId: String) {
+        enqueueAiConfigUpdate {
+            agentConfigStore.deleteRoutine(routineId)
+        }
+        setAiAgentFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_ai_agent_routine_deleted,
+                tone = FeedbackTone.INFO,
+            )
+        )
+    }
+
+    private fun enqueueAiConfigUpdate(block: suspend () -> Unit) {
+        val previous = lastAiConfigUpdateJob
+        lastAiConfigUpdateJob = viewModelScope.launch {
+            previous?.join()
+            block()
+        }
+    }
+
+    private fun readAiAgentVaultState(): AiAgentVaultState =
+        AiAgentVaultState(
+            hasApiKey = agentSecretVault.hasApiKey(),
+            hasBearerToken = agentSecretVault.hasBearerToken(),
+            maskedBearerTokenPreview = agentSecretVault.getMaskedBearerTokenPreview(),
+        )
+
+    private fun refreshAiAgentVaultState() {
+        aiAgentVaultState.value = readAiAgentVaultState()
+    }
+
+    private fun setAiAgentFeedback(feedback: AutoAccessibilityFeedback?) {
+        val next = feedback?.copy(id = feedbackIdGenerator.incrementAndGet())
+        aiAgentActionState.update { it.copy(feedback = next) }
+    }
+
     private fun ensureShizukuReadyForMultiUser(): Boolean {
         if (shizukuGranter.refreshStatus() != ShizukuStatus.READY) {
             setMultiUserShizukuNotReadyFeedback()
@@ -1075,6 +1504,8 @@ class SettingsViewModel @Inject constructor(
         missingPermissionsCount.value = countMissingPermissions()
         hasWriteSecureSettings.value = autoAccessibilityEnabler.hasWriteSecureSettingsPermission()
         shizukuGranter.refreshStatus()
+        refreshAiAgentVaultState()
+        aiAgentActionState.update { it.copy(isOverlayShowing = agentOverlayLauncher.isOverlayShowing()) }
     }
 
     fun showPrivacySettings(activity: Activity) {
@@ -1357,6 +1788,43 @@ private data class PersistentCountersActionState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
 )
+
+private data class AiAgentVaultState(
+    val hasApiKey: Boolean = false,
+    val hasBearerToken: Boolean = false,
+    val maskedBearerTokenPreview: String = "",
+)
+
+private data class AiAgentActionState(
+    val isTestingConnection: Boolean = false,
+    val isOverlayShowing: Boolean = false,
+    val feedback: AutoAccessibilityFeedback? = null,
+)
+
+private fun selectActiveRunState(
+    liveState: AgentRunState,
+    routineState: AgentRunState,
+): AgentRunState =
+    when {
+        liveState is AgentRunState.RunningAgent -> liveState
+        routineState is AgentRunState.RunningRoutine -> routineState
+        liveState !is AgentRunState.Idle -> liveState
+        else -> routineState
+    }
+
+internal fun sanitizeSecretText(message: String, vararg secrets: String?): String {
+    var sanitized = message
+    for (raw in secrets) {
+        val secret = raw?.trim().orEmpty()
+        if (secret.length >= MIN_SCRUB_SECRET_LENGTH) {
+            sanitized = sanitized.replace(secret, REDACTED_SECRET_PLACEHOLDER)
+        }
+    }
+    return sanitized
+}
+
+private const val MIN_SCRUB_SECRET_LENGTH = 4
+private const val REDACTED_SECRET_PLACEHOLDER = "[REDACTED]"
 
 private val SHIZUKU_CORE_GRANT_TYPES: List<GrantCommandType> = listOf(
     GrantCommandType.WRITE_SECURE_SETTINGS,

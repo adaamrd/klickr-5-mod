@@ -34,6 +34,21 @@ import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeG
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentConfigStore
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentOverlayLauncher
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentRunState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentSecretVault
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentServiceBridge
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiAgentConfig
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiClientResult
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiProviderClient
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiProviderType
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.LiveAiAgentController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.LoopbackBridgeController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineRoutineStep
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutine
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutineEngine
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.RoutineJsonCodec
 import com.buzbuz.smartautoclicker.core.common.backup.BackupRepository
 import com.buzbuz.smartautoclicker.core.common.backup.model.BackupError
 import com.buzbuz.smartautoclicker.core.common.backup.model.BackupFileInfo
@@ -121,6 +136,16 @@ class SettingsViewModelTest {
     private val wirelessStateFlow = MutableStateFlow<WirelessPairingState>(WirelessPairingState.Idle)
     private val privacySettingRequiredFlow = MutableStateFlow(false)
     private val proStatusFlow = MutableStateFlow<ProStatus>(ProStatus.NotPurchased(PRICE))
+    private val aiAgentConfigFlow = MutableStateFlow(AiAgentConfig())
+    private val aiServiceAttachedFlow = MutableStateFlow(false)
+    private val aiLiveRunStateFlow = MutableStateFlow<AgentRunState>(AgentRunState.Idle)
+    private val aiRoutineRunStateFlow = MutableStateFlow<AgentRunState>(AgentRunState.Idle)
+    private val aiBridgeRunningFlow = MutableStateFlow(false)
+    private val aiBridgeBoundPortFlow = MutableStateFlow<Int?>(null)
+
+    private var fakeApiKey: String? = null
+    private var fakeBearerToken: String? = null
+    private var fakeTokenCounter = 0
 
     private val mockContext: Context = mockk(relaxed = true)
     private val mockQualityRepository: QualityRepository = mockk(relaxed = true)
@@ -137,6 +162,15 @@ class SettingsViewModelTest {
     private val mockDumbRepository: IDumbRepository = mockk(relaxed = true)
     private val mockDisplayConfigManager: DisplayConfigManager = mockk(relaxed = true)
     private val mockSyncFileWriter: SyncFileWriter = mockk(relaxed = true)
+    private val mockAgentConfigStore: AgentConfigStore = mockk(relaxed = true)
+    private val mockAgentSecretVault: AgentSecretVault = mockk(relaxed = true)
+    private val mockAiProviderClient: AiProviderClient = mockk(relaxed = true)
+    private val mockRoutineJsonCodec: RoutineJsonCodec = mockk(relaxed = true)
+    private val mockAgentServiceBridge: AgentServiceBridge = mockk(relaxed = true)
+    private val mockOfflineUiRoutineEngine: OfflineUiRoutineEngine = mockk(relaxed = true)
+    private val mockLiveAiAgentController: LiveAiAgentController = mockk(relaxed = true)
+    private val mockLoopbackBridgeController: LoopbackBridgeController = mockk(relaxed = true)
+    private val mockAgentOverlayLauncher: AgentOverlayLauncher = mockk(relaxed = true)
 
     private lateinit var viewModel: SettingsViewModel
 
@@ -196,6 +230,80 @@ class SettingsViewModelTest {
         every { mockRevenueRepository.proStatus } returns proStatusFlow
         mockPermissionsStates(ServicePermission.entries.map { ServicePermissionState(it, isGranted = true) })
         every { mockAppVersionProvider.getAppVersion() } returns APP_VERSION
+
+        fakeApiKey = null
+        fakeBearerToken = null
+        fakeTokenCounter = 0
+        every { mockAgentConfigStore.config } returns aiAgentConfigFlow
+        coEvery { mockAgentConfigStore.getConfig() } answers { aiAgentConfigFlow.value }
+        coEvery { mockAgentConfigStore.updateProvider(any(), any(), any()) } answers {
+            val type = firstArg<AiProviderType>()
+            val baseUrl = secondArg<String?>() ?: type.defaultBaseUrl
+            val modelName = thirdArg<String?>() ?: type.defaultModelName
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(
+                providerType = type,
+                baseUrl = baseUrl,
+                modelName = modelName,
+            )
+        }
+        coEvery { mockAgentConfigStore.updateBaseUrl(any()) } answers {
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(baseUrl = firstArg())
+        }
+        coEvery { mockAgentConfigStore.updateModelName(any()) } answers {
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(modelName = firstArg())
+        }
+        coEvery { mockAgentConfigStore.updateMaxSteps(any()) } answers {
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(maxSteps = firstArg())
+        }
+        coEvery { mockAgentConfigStore.updateBridgeEnabled(any()) } answers {
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(bridgeEnabled = firstArg())
+        }
+        coEvery { mockAgentConfigStore.updateBridgePort(any()) } answers {
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(bridgePort = firstArg())
+        }
+        coEvery { mockAgentConfigStore.saveRoutine(any()) } answers {
+            val incoming = firstArg<OfflineUiRoutine>()
+            val filtered = aiAgentConfigFlow.value.routines.filterNot { it.id == incoming.id }
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(routines = filtered + incoming)
+        }
+        coEvery { mockAgentConfigStore.deleteRoutine(any()) } answers {
+            val id = firstArg<String>()
+            aiAgentConfigFlow.value = aiAgentConfigFlow.value.copy(
+                routines = aiAgentConfigFlow.value.routines.filterNot { it.id == id }
+            )
+        }
+        every { mockAgentSecretVault.hasApiKey() } answers { !fakeApiKey.isNullOrBlank() }
+        every { mockAgentSecretVault.getApiKey() } answers { fakeApiKey }
+        every { mockAgentSecretVault.setApiKey(any()) } answers { fakeApiKey = firstArg<String>().trim() }
+        every { mockAgentSecretVault.clearApiKey() } answers { fakeApiKey = null }
+        every { mockAgentSecretVault.hasBearerToken() } answers { !fakeBearerToken.isNullOrBlank() }
+        every { mockAgentSecretVault.getBearerToken() } answers { fakeBearerToken }
+        every { mockAgentSecretVault.getOrCreateBearerToken() } answers {
+            fakeBearerToken ?: nextFakeBearerToken().also { fakeBearerToken = it }
+        }
+        every { mockAgentSecretVault.regenerateBearerToken() } answers {
+            nextFakeBearerToken().also { fakeBearerToken = it }
+        }
+        every { mockAgentSecretVault.getMaskedBearerTokenPreview() } answers {
+            fakeBearerToken?.let { "••••••••${it.takeLast(4)}" }.orEmpty()
+        }
+        every { mockAgentServiceBridge.isAttached } returns aiServiceAttachedFlow
+        every { mockLiveAiAgentController.state } returns aiLiveRunStateFlow
+        every { mockOfflineUiRoutineEngine.state } returns aiRoutineRunStateFlow
+        every { mockLoopbackBridgeController.isRunning } returns aiBridgeRunningFlow
+        every { mockLoopbackBridgeController.boundPort } returns aiBridgeBoundPortFlow
+        every { mockLoopbackBridgeController.start(any()) } answers {
+            val port = firstArg<Int>()
+            aiBridgeRunningFlow.value = true
+            aiBridgeBoundPortFlow.value = port
+            Result.success(port)
+        }
+        every { mockLoopbackBridgeController.stop() } answers {
+            aiBridgeRunningFlow.value = false
+            aiBridgeBoundPortFlow.value = null
+        }
+        every { mockAgentOverlayLauncher.isOverlayShowing() } returns false
+        every { mockAgentOverlayLauncher.showOverlay() } returns true
 
         viewModel = createViewModel()
     }
@@ -1602,6 +1710,287 @@ class SettingsViewModelTest {
         )
     }
 
+    @Test
+    fun `selectAiProvider updates provider with default baseUrl and modelName`() = runTest {
+        collectUiState()
+
+        viewModel.selectAiProvider(AiProviderType.OPENAI_COMPATIBLE)
+        assertEquals(AiProviderType.OPENAI_COMPATIBLE, requireUiState().aiAgent.providerType)
+        assertEquals(AiProviderType.OPENAI_COMPATIBLE.defaultBaseUrl, requireUiState().aiAgent.baseUrl)
+        assertEquals(AiProviderType.OPENAI_COMPATIBLE.defaultModelName, requireUiState().aiAgent.modelName)
+
+        viewModel.selectAiProvider(AiProviderType.LOCAL_TERMUX)
+        assertEquals(AiProviderType.LOCAL_TERMUX, requireUiState().aiAgent.providerType)
+        assertEquals(AiProviderType.LOCAL_TERMUX.defaultBaseUrl, requireUiState().aiAgent.baseUrl)
+        assertEquals(AiProviderType.LOCAL_TERMUX.defaultModelName, requireUiState().aiAgent.modelName)
+    }
+
+    @Test
+    fun `updateAiMaxSteps clamps to 1 through 50`() = runTest {
+        collectUiState()
+
+        viewModel.updateAiMaxSteps(0)
+        assertEquals(1, requireUiState().aiAgent.maxSteps)
+
+        viewModel.updateAiMaxSteps(-10)
+        assertEquals(1, requireUiState().aiAgent.maxSteps)
+
+        viewModel.updateAiMaxSteps(250)
+        assertEquals(50, requireUiState().aiAgent.maxSteps)
+
+        viewModel.updateAiMaxSteps(22)
+        assertEquals(22, requireUiState().aiAgent.maxSteps)
+    }
+
+    @Test
+    fun `saveAiApiKey and clearAiApiKey never expose raw key in uiState or feedback`() = runTest {
+        val rawKey = "AIzaSy-TopSecretApiKey-987654321"
+        collectUiState()
+        assertFalse(requireUiState().aiAgent.hasApiKey)
+
+        // Blank input warns and does not store or clear
+        viewModel.saveAiApiKey("   ")
+        assertFalse(requireUiState().aiAgent.hasApiKey)
+        assertEquals(R.string.feedback_ai_agent_api_key_empty, requireUiState().aiAgent.feedback?.messageRes)
+        assertEquals(FeedbackTone.WARNING, requireUiState().aiAgent.feedback?.tone)
+
+        // Save trims key, flips hasApiKey, and leaks zero key characters in state or feedback
+        viewModel.saveAiApiKey("  $rawKey  ")
+        val afterSave = requireUiState().aiAgent
+        assertTrue(afterSave.hasApiKey)
+        assertEquals(rawKey, fakeApiKey)
+        assertEquals(R.string.feedback_ai_agent_api_key_saved, afterSave.feedback?.messageRes)
+        assertEquals(FeedbackTone.SUCCESS, afterSave.feedback?.tone)
+        assertFalse(afterSave.toString().contains(rawKey))
+        assertFalse(afterSave.feedback.toString().contains(rawKey))
+
+        // Blank input after save must not wipe existing key
+        viewModel.saveAiApiKey("")
+        assertTrue(requireUiState().aiAgent.hasApiKey)
+
+        // Clear removes key and flips hasApiKey back to false
+        viewModel.clearAiApiKey()
+        val afterClear = requireUiState().aiAgent
+        assertFalse(afterClear.hasApiKey)
+        assertNull(fakeApiKey)
+        assertEquals(R.string.feedback_ai_agent_api_key_cleared, afterClear.feedback?.messageRes)
+        assertEquals(FeedbackTone.INFO, afterClear.feedback?.tone)
+    }
+
+    @Test
+    fun `testAiConnection scrubs echoed API key and bearer token from feedback`() = runTest {
+        val rawKey = "sk-SuperSecretKey-ABCD1234"
+        val rawToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        fakeBearerToken = rawToken
+        collectUiState()
+
+        // Missing API key on Gemini warns without calling client
+        viewModel.testAiConnection()
+        coVerify(exactly = 0) { mockAiProviderClient.testConnection(any(), any()) }
+        assertEquals(R.string.feedback_ai_agent_api_key_required, requireUiState().aiAgent.feedback?.messageRes)
+
+        // Echoed secret inside Error message is scrubbed
+        viewModel.saveAiApiKey(rawKey)
+        coEvery { mockAiProviderClient.testConnection(any(), rawKey) } returns
+            AiClientResult.Error("HTTP 401 rejected key $rawKey with token $rawToken")
+        viewModel.testAiConnection()
+        val errFeedback = requireUiState().aiAgent.feedback
+        assertEquals(FeedbackTone.ERROR, errFeedback?.tone)
+        assertEquals(R.string.feedback_ai_agent_test_failed, errFeedback?.messageRes)
+        assertFalse(errFeedback.toString().contains(rawKey))
+        assertFalse(errFeedback.toString().contains(rawToken))
+        assertEquals(
+            listOf(FeedbackArg.Text("HTTP 401 rejected key [REDACTED] with token [REDACTED]")),
+            errFeedback?.formatArgs,
+        )
+        assertFalse(requireUiState().aiAgent.isTestingConnection)
+
+        // Echoed secret inside Success message is scrubbed too
+        coEvery { mockAiProviderClient.testConnection(any(), rawKey) } returns
+            AiClientResult.Success("OK key=$rawKey")
+        viewModel.testAiConnection()
+        val okFeedback = requireUiState().aiAgent.feedback
+        assertEquals(FeedbackTone.SUCCESS, okFeedback?.tone)
+        assertFalse(okFeedback.toString().contains(rawKey))
+        assertEquals(listOf(FeedbackArg.Text("OK key=[REDACTED]")), okFeedback?.formatArgs)
+
+        // LOCAL_TERMUX allows testing without API key
+        viewModel.clearAiApiKey()
+        viewModel.selectAiProvider(AiProviderType.LOCAL_TERMUX)
+        coEvery { mockAiProviderClient.testConnection(any(), null) } returns AiClientResult.Success("OK (local)")
+        viewModel.testAiConnection()
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().aiAgent.feedback?.tone)
+        assertEquals(listOf(FeedbackArg.Text("OK (local)")), requireUiState().aiAgent.feedback?.formatArgs)
+    }
+
+    @Test
+    fun `setAiBridgeEnabled ON creates token starts bridge and OFF stops bridge`() = runTest {
+        collectUiState()
+        assertFalse(requireUiState().aiAgent.bridgeEnabled)
+        assertFalse(requireUiState().aiAgent.bridgeRunning)
+        assertFalse(requireUiState().aiAgent.hasBearerToken)
+
+        viewModel.setAiBridgeEnabled(true)
+        val afterOn = requireUiState().aiAgent
+        val createdToken = checkNotNull(fakeBearerToken)
+        assertTrue(afterOn.bridgeEnabled)
+        assertTrue(afterOn.bridgeRunning)
+        assertEquals(18765, afterOn.bridgeBoundPort)
+        assertTrue(afterOn.hasBearerToken)
+        assertEquals("••••••••${createdToken.takeLast(4)}", afterOn.maskedBearerTokenPreview)
+        assertFalse(afterOn.toString().contains(createdToken))
+        assertFalse(afterOn.feedback.toString().contains(createdToken))
+        verify(exactly = 1) { mockLoopbackBridgeController.start(18765) }
+
+        viewModel.setAiBridgeEnabled(false)
+        val afterOff = requireUiState().aiAgent
+        assertFalse(afterOff.bridgeEnabled)
+        assertFalse(afterOff.bridgeRunning)
+        assertNull(afterOff.bridgeBoundPort)
+        verify(exactly = 1) { mockLoopbackBridgeController.stop() }
+    }
+
+    @Test
+    fun `setAiBridgeEnabled rolls back flag when bridge fails to bind`() = runTest {
+        every { mockLoopbackBridgeController.start(any()) } returns
+            Result.failure(IllegalStateException("Port busy"))
+        collectUiState()
+
+        viewModel.setAiBridgeEnabled(true)
+        val state = requireUiState().aiAgent
+        assertFalse(state.bridgeEnabled)
+        assertFalse(state.bridgeRunning)
+        assertEquals(FeedbackTone.ERROR, state.feedback?.tone)
+        assertEquals(R.string.feedback_ai_agent_bridge_start_failed, state.feedback?.messageRes)
+    }
+
+    @Test
+    fun `updateAiBridgePort clamps to 1024 through 65535 and restarts running bridge`() = runTest {
+        collectUiState()
+
+        viewModel.updateAiBridgePort(80)
+        assertEquals(1024, requireUiState().aiAgent.bridgePort)
+        verify(exactly = 0) { mockLoopbackBridgeController.stop() }
+
+        viewModel.updateAiBridgePort(99_999)
+        assertEquals(65535, requireUiState().aiAgent.bridgePort)
+
+        viewModel.setAiBridgeEnabled(true)
+        verify(exactly = 1) { mockLoopbackBridgeController.start(65535) }
+
+        viewModel.updateAiBridgePort(19_001)
+        assertEquals(19_001, requireUiState().aiAgent.bridgePort)
+        assertEquals(19_001, requireUiState().aiAgent.bridgeBoundPort)
+        verify(exactly = 1) { mockLoopbackBridgeController.stop() }
+        verify(exactly = 1) { mockLoopbackBridgeController.start(19_001) }
+        assertEquals(R.string.feedback_ai_agent_bridge_restarted, requireUiState().aiAgent.feedback?.messageRes)
+    }
+
+    @Test
+    fun `regenerateBridgeBearerToken and clipboard copy never expose raw token in uiState or feedback`() = runTest {
+        collectUiState()
+
+        val firstToken = viewModel.getBridgeBearerTokenForClipboard()
+        viewModel.onBridgeBearerTokenCopied()
+        val afterCopy = requireUiState().aiAgent
+        assertTrue(afterCopy.hasBearerToken)
+        assertEquals("••••••••${firstToken.takeLast(4)}", afterCopy.maskedBearerTokenPreview)
+        assertFalse(afterCopy.toString().contains(firstToken))
+        assertFalse(afterCopy.feedback.toString().contains(firstToken))
+        assertEquals(R.string.feedback_ai_agent_token_copied, afterCopy.feedback?.messageRes)
+
+        viewModel.regenerateBridgeBearerToken()
+        val secondToken = checkNotNull(fakeBearerToken)
+        assertTrue(firstToken != secondToken)
+        val afterRegen = requireUiState().aiAgent
+        assertEquals("••••••••${secondToken.takeLast(4)}", afterRegen.maskedBearerTokenPreview)
+        assertFalse(afterRegen.toString().contains(secondToken))
+        assertFalse(afterRegen.feedback.toString().contains(secondToken))
+        assertEquals(R.string.feedback_ai_agent_token_regenerated, afterRegen.feedback?.messageRes)
+    }
+
+    @Test
+    fun `launchAiAgentOverlay warns when service disconnected and shows when connected`() = runTest {
+        collectUiState()
+
+        aiServiceAttachedFlow.value = false
+        viewModel.launchAiAgentOverlay()
+        verify(exactly = 0) { mockAgentOverlayLauncher.showOverlay() }
+        assertEquals(FeedbackTone.WARNING, requireUiState().aiAgent.feedback?.tone)
+        assertEquals(R.string.feedback_ai_agent_service_not_connected, requireUiState().aiAgent.feedback?.messageRes)
+
+        aiServiceAttachedFlow.value = true
+        viewModel.launchAiAgentOverlay()
+        verify(exactly = 1) { mockAgentOverlayLauncher.showOverlay() }
+        assertTrue(requireUiState().aiAgent.isOverlayShowing)
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().aiAgent.feedback?.tone)
+        assertEquals(R.string.feedback_ai_agent_overlay_launched, requireUiState().aiAgent.feedback?.messageRes)
+    }
+
+    @Test
+    fun `importOfflineRoutineJson runOfflineRoutine and deleteOfflineRoutine manage routines cleanly`() = runTest {
+        val sampleRoutine = OfflineUiRoutine(
+            id = "open-wifi",
+            name = "Open Wi-Fi",
+            steps = listOf(OfflineRoutineStep.Back),
+        )
+        every { mockRoutineJsonCodec.decodeRoutine("bad") } returns
+            Result.failure(IllegalArgumentException("Malformed JSON"))
+        every { mockRoutineJsonCodec.decodeRoutine("valid") } returns Result.success(sampleRoutine)
+        collectUiState()
+
+        assertFalse(viewModel.importOfflineRoutineJson("   "))
+        assertEquals(R.string.feedback_ai_agent_routine_json_empty, requireUiState().aiAgent.feedback?.messageRes)
+
+        assertFalse(viewModel.importOfflineRoutineJson("bad"))
+        assertEquals(FeedbackTone.ERROR, requireUiState().aiAgent.feedback?.tone)
+        assertTrue(requireUiState().aiAgent.routines.isEmpty())
+
+        assertTrue(viewModel.importOfflineRoutineJson("valid"))
+        assertEquals(listOf(sampleRoutine), requireUiState().aiAgent.routines)
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().aiAgent.feedback?.tone)
+
+        // Disconnected service blocks routine launch
+        aiServiceAttachedFlow.value = false
+        viewModel.runOfflineRoutine(sampleRoutine)
+        verify(exactly = 0) { mockOfflineUiRoutineEngine.startRoutine(any()) }
+        assertEquals(R.string.feedback_ai_agent_service_not_connected, requireUiState().aiAgent.feedback?.messageRes)
+
+        // Connected service starts routine
+        aiServiceAttachedFlow.value = true
+        viewModel.runOfflineRoutine(sampleRoutine)
+        verify(exactly = 1) { mockOfflineUiRoutineEngine.startRoutine(sampleRoutine) }
+
+        // Delete removes routine
+        viewModel.deleteOfflineRoutine("open-wifi")
+        assertTrue(requireUiState().aiAgent.routines.isEmpty())
+        assertEquals(R.string.feedback_ai_agent_routine_deleted, requireUiState().aiAgent.feedback?.messageRes)
+    }
+
+    @Test
+    fun `refreshPermissions updates AI agent vault flags and overlay state`() = runTest {
+        collectUiState()
+        assertFalse(requireUiState().aiAgent.hasApiKey)
+        assertFalse(requireUiState().aiAgent.isOverlayShowing)
+
+        fakeApiKey = "external-key-1234"
+        fakeBearerToken = nextFakeBearerToken()
+        every { mockAgentOverlayLauncher.isOverlayShowing() } returns true
+        viewModel.refreshPermissions()
+
+        val state = requireUiState().aiAgent
+        assertTrue(state.hasApiKey)
+        assertTrue(state.hasBearerToken)
+        assertTrue(state.isOverlayShowing)
+        assertEquals("••••••••${fakeBearerToken?.takeLast(4)}", state.maskedBearerTokenPreview)
+    }
+
+    private fun nextFakeBearerToken(): String {
+        fakeTokenCounter += 1
+        val suffix = fakeTokenCounter.toString(16).padStart(4, '0')
+        return "a".repeat(60) + suffix
+    }
+
     private fun createViewModel(): SettingsViewModel =
         SettingsViewModel(
             context = mockContext,
@@ -1619,6 +2008,15 @@ class SettingsViewModelTest {
             dumbRepository = mockDumbRepository,
             displayConfigManager = mockDisplayConfigManager,
             syncFileWriter = mockSyncFileWriter,
+            agentConfigStore = mockAgentConfigStore,
+            agentSecretVault = mockAgentSecretVault,
+            aiProviderClient = mockAiProviderClient,
+            routineJsonCodec = mockRoutineJsonCodec,
+            agentServiceBridge = mockAgentServiceBridge,
+            offlineUiRoutineEngine = mockOfflineUiRoutineEngine,
+            liveAiAgentController = mockLiveAiAgentController,
+            loopbackBridgeController = mockLoopbackBridgeController,
+            agentOverlayLauncher = mockAgentOverlayLauncher,
         )
 
     private fun mockPermissionsStates(states: List<ServicePermissionState>) {

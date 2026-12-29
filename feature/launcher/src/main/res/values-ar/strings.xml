@@ -378,4 +378,79 @@
     <string name="feedback_multi_user_settings_import_failed" tools:ignore="ExtraTranslation">تعذّر استيراد ملف إعدادات JSON: %1$s</string>
     <string name="feedback_multi_user_picker_unavailable" tools:ignore="ExtraTranslation">لا يوجد تطبيق اختيار ملفات لفتح ملفات JSON.</string>
 
+    <!-- AI Agent & Loopback Bridge (S7.4) -->
+    <string name="title_ai_agent_settings" tools:ignore="ExtraTranslation">الوكيل الذكي والجسر المحلي</string>
+    <string name="desc_ai_agent_collapsed" tools:ignore="ExtraTranslation">وكيل الرؤية بمفتاحك الخاص، وروتينات واجهة النظام دون اتصال، وجسر محلي اختياري على 127.0.0.1.</string>
+    <string name="label_ai_agent_service_connected" tools:ignore="ExtraTranslation">خدمة إمكانية الوصول متصلة</string>
+    <string name="label_ai_agent_service_disconnected" tools:ignore="ExtraTranslation">خدمة إمكانية الوصول غير قيد التشغيل</string>
+    <string name="button_ai_agent_launch_overlay" tools:ignore="ExtraTranslation">تشغيل الوكيل الذكي العائم</string>
+    <string name="note_ai_agent_engine_limits" tools:ignore="ExtraTranslation">تعمل روتينات UI-Tree دون اتصال على تطبيقات Android القياسية والإعدادات والمتصفحات. أما ألعاب Unity/Unreal (مثل eFootball) فيُفضّل إبقاؤها على سيناريوهات OpenCV/OCR.</string>
+    <string name="label_ai_agent_state_running_routine" tools:ignore="ExtraTranslation">جارٍ تنفيذ الروتين \"%1$s\" (%2$d/%3$d)</string>
+    <string name="label_ai_agent_state_running_agent" tools:ignore="ExtraTranslation">الوكيل قيد التشغيل (%1$d/%2$d): %3$s</string>
+    <string name="label_ai_agent_state_completed" tools:ignore="ExtraTranslation">اكتمل: %1$s</string>
+    <string name="label_ai_agent_state_stopped" tools:ignore="ExtraTranslation">توقف: %1$s</string>
+    <string name="label_ai_agent_state_failed" tools:ignore="ExtraTranslation">فشل: %1$s</string>
+    <string name="label_ai_agent_provider" tools:ignore="ExtraTranslation">مزوّد الذكاء الاصطناعي</string>
+    <string name="ai_provider_gemini" tools:ignore="ExtraTranslation">Gemini</string>
+    <string name="ai_provider_openai_compatible" tools:ignore="ExtraTranslation">متوافق مع OpenAI</string>
+    <string name="ai_provider_local_termux" tools:ignore="ExtraTranslation">Termux محلي</string>
+    <string name="label_ai_agent_base_url" tools:ignore="ExtraTranslation">عنوان الخادم (Base URL)</string>
+    <string name="helper_ai_agent_base_url" tools:ignore="ExtraTranslation">استخدم HTTPS للمضيفين البعيدين. يُسمح بـ HTTP فقط للعنوان 127.0.0.1 / localhost.</string>
+    <string name="label_ai_agent_model_name" tools:ignore="ExtraTranslation">اسم النموذج</string>
+    <string name="label_ai_agent_max_steps" tools:ignore="ExtraTranslation">الحد الأقصى للخطوات</string>
+    <string name="label_ai_agent_api_key" tools:ignore="ExtraTranslation">مفتاح API</string>
+    <string name="label_ai_agent_api_key_configured" tools:ignore="ExtraTranslation">تم الإعداد</string>
+    <string name="label_ai_agent_api_key_not_set" tools:ignore="ExtraTranslation">غير مضبوط</string>
+    <string name="label_ai_agent_api_key_new" tools:ignore="ExtraTranslation">مفتاح API جديد</string>
+    <string name="helper_ai_agent_api_key_optional" tools:ignore="ExtraTranslation">اختياري لنقاط نهاية Termux المحلية.</string>
+    <string name="helper_ai_agent_api_key_encrypted" tools:ignore="ExtraTranslation">يُحفظ مشفّرًا في AndroidKeyStore ولا يُعرض مجددًا.</string>
+    <string name="content_desc_ai_agent_show_key" tools:ignore="ExtraTranslation">إظهار مسودة مفتاح API</string>
+    <string name="content_desc_ai_agent_hide_key" tools:ignore="ExtraTranslation">إخفاء مسودة مفتاح API</string>
+    <string name="button_ai_agent_save_key" tools:ignore="ExtraTranslation">حفظ المفتاح</string>
+    <string name="button_ai_agent_clear_key" tools:ignore="ExtraTranslation">مسح</string>
+    <string name="button_ai_agent_test_connection" tools:ignore="ExtraTranslation">اختبار الاتصال</string>
+    <string name="title_ai_agent_routines_section" tools:ignore="ExtraTranslation">روتينات الواجهة دون اتصال</string>
+    <string name="label_ai_agent_saved_routines_count" tools:ignore="ExtraTranslation">الروتينات المحفوظة: %1$d</string>
+    <string name="button_ai_agent_manage_routines" tools:ignore="ExtraTranslation">إدارة الروتينات دون اتصال</string>
+    <string name="dialog_title_ai_agent_routines" tools:ignore="ExtraTranslation">روتينات الواجهة دون اتصال</string>
+    <string name="message_ai_agent_routines_empty" tools:ignore="ExtraTranslation">لا توجد روتينات واجهة محفوظة بعد. الصق JSON أدناه للاستيراد.</string>
+    <string name="label_ai_agent_routine_steps_count" tools:ignore="ExtraTranslation">%1$d خطوة</string>
+    <string name="button_ai_agent_run_routine" tools:ignore="ExtraTranslation">تشغيل</string>
+    <string name="content_desc_ai_agent_delete_routine" tools:ignore="ExtraTranslation">حذف الروتين</string>
+    <string name="label_ai_agent_routine_json" tools:ignore="ExtraTranslation">بيانات JSON للروتين</string>
+    <string name="placeholder_ai_agent_routine_json" tools:ignore="ExtraTranslation">{\"id\":\"demo\",\"name\":\"Demo\",\"steps\":[{\"type\":\"back\"}]}</string>
+    <string name="button_ai_agent_import_routine" tools:ignore="ExtraTranslation">استيراد JSON للروتين</string>
+    <string name="button_ai_agent_close_dialog" tools:ignore="ExtraTranslation">إغلاق</string>
+    <string name="title_ai_agent_bridge_section" tools:ignore="ExtraTranslation">جسر الاسترجاع المحلي (127.0.0.1)</string>
+    <string name="field_ai_agent_bridge_enabled_title" tools:ignore="ExtraTranslation">تفعيل الجسر المحلي</string>
+    <string name="field_ai_agent_bridge_enabled_desc" tools:ignore="ExtraTranslation">تشغيل جسر HTTP موثّق للسكربتات المحلية أو Termux.</string>
+    <string name="warning_ai_agent_bridge_loopback_only" tools:ignore="ExtraTranslation">تنبيه أمني: مقيّد حصريًا بالعنوان المحلي 127.0.0.1 مع مصادقة Bearer token. غير قابل للوصول من الشبكة المحلية أو الإنترنت.</string>
+    <string name="label_ai_agent_bridge_status_running" tools:ignore="ExtraTranslation">يعمل على 127.0.0.1:%1$d</string>
+    <string name="label_ai_agent_bridge_status_stopped" tools:ignore="ExtraTranslation">متوقف</string>
+    <string name="label_ai_agent_bridge_port" tools:ignore="ExtraTranslation">منفذ الجسر</string>
+    <string name="label_ai_agent_bridge_token" tools:ignore="ExtraTranslation">رمز Bearer</string>
+    <string name="label_ai_agent_token_not_set" tools:ignore="ExtraTranslation">لم يُنشأ بعد</string>
+    <string name="button_ai_agent_copy_token" tools:ignore="ExtraTranslation">نسخ</string>
+    <string name="button_ai_agent_regenerate_token" tools:ignore="ExtraTranslation">إعادة توليد</string>
+    <string name="feedback_ai_agent_service_not_connected" tools:ignore="ExtraTranslation">خدمة إمكانية الوصول غير قيد التشغيل. فعّل Klick\'r في إعدادات إمكانية الوصول أولاً.</string>
+    <string name="feedback_ai_agent_overlay_launched" tools:ignore="ExtraTranslation">تم تشغيل واجهة الوكيل الذكي العائمة.</string>
+    <string name="feedback_ai_agent_overlay_failed" tools:ignore="ExtraTranslation">تعذّر عرض واجهة الوكيل الذكي العائمة. تحقّق من أذونات التراكب وإمكانية الوصول.</string>
+    <string name="feedback_ai_agent_api_key_empty" tools:ignore="ExtraTranslation">أدخل مفتاح API قبل الحفظ.</string>
+    <string name="feedback_ai_agent_api_key_saved" tools:ignore="ExtraTranslation">تم حفظ مفتاح API.</string>
+    <string name="feedback_ai_agent_api_key_cleared" tools:ignore="ExtraTranslation">تم مسح مفتاح API.</string>
+    <string name="feedback_ai_agent_api_key_required" tools:ignore="ExtraTranslation">اضبط مفتاح API للمزوّد المحدد أولاً.</string>
+    <string name="feedback_ai_agent_test_succeeded" tools:ignore="ExtraTranslation">نجح الاتصال: %1$s</string>
+    <string name="feedback_ai_agent_test_failed" tools:ignore="ExtraTranslation">فشل الاتصال: %1$s</string>
+    <string name="feedback_ai_agent_bridge_started" tools:ignore="ExtraTranslation">الجسر المحلي يعمل على 127.0.0.1:%1$d.</string>
+    <string name="feedback_ai_agent_bridge_restarted" tools:ignore="ExtraTranslation">تمت إعادة تشغيل الجسر المحلي على 127.0.0.1:%1$d.</string>
+    <string name="feedback_ai_agent_bridge_stopped" tools:ignore="ExtraTranslation">تم إيقاف الجسر المحلي.</string>
+    <string name="feedback_ai_agent_bridge_start_failed" tools:ignore="ExtraTranslation">تعذّر تشغيل الجسر المحلي: %1$s</string>
+    <string name="feedback_ai_agent_token_copied" tools:ignore="ExtraTranslation">تم نسخ الرمز.</string>
+    <string name="feedback_ai_agent_token_regenerated" tools:ignore="ExtraTranslation">تمت إعادة توليد الرمز.</string>
+    <string name="feedback_ai_agent_routine_json_empty" tools:ignore="ExtraTranslation">الصق بيانات JSON للروتين قبل الاستيراد.</string>
+    <string name="feedback_ai_agent_routine_imported" tools:ignore="ExtraTranslation">تم استيراد الروتين \"%1$s\".</string>
+    <string name="feedback_ai_agent_routine_import_failed" tools:ignore="ExtraTranslation">بيانات JSON غير صالحة: %1$s</string>
+    <string name="feedback_ai_agent_routine_started" tools:ignore="ExtraTranslation">بدأ تنفيذ الروتين \"%1$s\".</string>
+    <string name="feedback_ai_agent_routine_deleted" tools:ignore="ExtraTranslation">تم حذف الروتين.</string>
+
 </resources>

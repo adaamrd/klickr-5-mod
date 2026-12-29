@@ -19,9 +19,11 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.PersistableBundle
 import android.widget.Toast
 
 import androidx.activity.ComponentActivity
@@ -107,6 +109,8 @@ import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiProviderType
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutine
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.appbar.AppTopBar
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.IconTextButton
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.IconTextButtonStyle
@@ -150,6 +154,7 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? ComponentActivity
     val context = LocalContext.current
+    val bridgeTokenClipLabel = stringResource(R.string.label_ai_agent_bridge_token)
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -237,6 +242,30 @@ fun SettingsScreen(
         onSelectPersistentCounterScenario = viewModel::selectPersistentCounterScenario,
         onSavePersistentCounters = viewModel::savePersistentCounterNames,
         onMiniHudPinnedCounterNameChanged = viewModel::setMiniHudPinnedCounterName,
+        onAiLaunchOverlayClick = viewModel::launchAiAgentOverlay,
+        onAiSelectProvider = viewModel::selectAiProvider,
+        onAiBaseUrlChange = viewModel::updateAiBaseUrl,
+        onAiModelNameChange = viewModel::updateAiModelName,
+        onAiMaxStepsChange = viewModel::updateAiMaxSteps,
+        onAiSaveApiKey = viewModel::saveAiApiKey,
+        onAiClearApiKey = viewModel::clearAiApiKey,
+        onAiTestConnectionClick = viewModel::testAiConnection,
+        onAiImportRoutineJson = viewModel::importOfflineRoutineJson,
+        onAiRunRoutine = viewModel::runOfflineRoutine,
+        onAiDeleteRoutine = viewModel::deleteOfflineRoutine,
+        onAiBridgeEnabledChange = viewModel::setAiBridgeEnabled,
+        onAiBridgePortChange = viewModel::updateAiBridgePort,
+        onAiCopyBridgeTokenClick = {
+            val token = viewModel.getBridgeBearerTokenForClipboard()
+            if (token.isNotEmpty()) {
+                context.copySensitiveTextToClipboard(
+                    label = bridgeTokenClipLabel,
+                    secret = token,
+                )
+                viewModel.onBridgeBearerTokenCopied()
+            }
+        },
+        onAiRegenerateBridgeTokenClick = viewModel::regenerateBridgeBearerToken,
         onPrivacySettingsClick = dropUnlessResumed { activity?.let(viewModel::showPrivacySettings) },
         onTroubleshootingClick = dropUnlessResumed { activity?.let(viewModel::showTroubleshootingDialog) },
         onProCheckAgain = viewModel::checkPurchasesAgain,
@@ -307,6 +336,21 @@ internal fun Settings(
     onSelectPersistentCounterScenario: (Long) -> Unit = {},
     onSavePersistentCounters: (scenarioId: Long, rawNames: String) -> Unit = { _, _ -> },
     onMiniHudPinnedCounterNameChanged: (String) -> Unit = {},
+    onAiLaunchOverlayClick: () -> Unit = {},
+    onAiSelectProvider: (AiProviderType) -> Unit = {},
+    onAiBaseUrlChange: (String) -> Unit = {},
+    onAiModelNameChange: (String) -> Unit = {},
+    onAiMaxStepsChange: (Int) -> Unit = {},
+    onAiSaveApiKey: (String) -> Unit = {},
+    onAiClearApiKey: () -> Unit = {},
+    onAiTestConnectionClick: () -> Unit = {},
+    onAiImportRoutineJson: (String) -> Boolean = { false },
+    onAiRunRoutine: (OfflineUiRoutine) -> Unit = {},
+    onAiDeleteRoutine: (String) -> Unit = {},
+    onAiBridgeEnabledChange: (Boolean) -> Unit = {},
+    onAiBridgePortChange: (Int) -> Unit = {},
+    onAiCopyBridgeTokenClick: () -> Unit = {},
+    onAiRegenerateBridgeTokenClick: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -314,13 +358,28 @@ internal fun Settings(
     val proFieldRequester = remember { BringIntoViewRequester() }
     var isScrolledToPro by rememberSaveable { mutableStateOf(false) }
     var lastShownFeedbackId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lastShownAiFeedbackId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showPersistentCountersDialog by rememberSaveable { mutableStateOf(false) }
+    var showOfflineRoutinesDialog by rememberSaveable { mutableStateOf(false) }
 
     val latestFeedback = uiState?.autoAccessibility?.feedback
     LaunchedEffect(latestFeedback) {
         val feedback = latestFeedback ?: return@LaunchedEffect
         if (feedback.id != 0L && lastShownFeedbackId == feedback.id) return@LaunchedEffect
         lastShownFeedbackId = feedback.id
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(
+            message = feedback.resolveMessage(context),
+            withDismissAction = true,
+            duration = SnackbarDuration.Short,
+        )
+    }
+
+    val latestAiFeedback = uiState?.aiAgent?.feedback
+    LaunchedEffect(latestAiFeedback) {
+        val feedback = latestAiFeedback ?: return@LaunchedEffect
+        if (feedback.id != 0L && lastShownAiFeedbackId == feedback.id) return@LaunchedEffect
+        lastShownAiFeedbackId = feedback.id
         snackbarHostState.currentSnackbarData?.dismiss()
         snackbarHostState.showSnackbar(
             message = feedback.resolveMessage(context),
@@ -456,6 +515,24 @@ internal fun Settings(
                     onMiniHudPinnedCounterNameChanged = onMiniHudPinnedCounterNameChanged,
                 )
 
+                AiAgentSettingsCard(
+                    state = uiState.aiAgent,
+                    onLaunchOverlayClick = onAiLaunchOverlayClick,
+                    onSelectProvider = onAiSelectProvider,
+                    onBaseUrlChange = onAiBaseUrlChange,
+                    onModelNameChange = onAiModelNameChange,
+                    onMaxStepsChange = onAiMaxStepsChange,
+                    onSaveApiKey = onAiSaveApiKey,
+                    onClearApiKey = onAiClearApiKey,
+                    onTestConnectionClick = onAiTestConnectionClick,
+                    onOpenRoutinesClick = { showOfflineRoutinesDialog = true },
+                    onBridgeEnabledChange = onAiBridgeEnabledChange,
+                    onBridgePortChange = onAiBridgePortChange,
+                    onCopyBridgeTokenClick = onAiCopyBridgeTokenClick,
+                    onRegenerateBridgeTokenClick = onAiRegenerateBridgeTokenClick,
+                    modifier = Modifier.padding(top = KlickrTheme.spacing.m),
+                )
+
                 SectionHeader(
                     title = stringResource(R.string.list_header_settings_app),
                     icon = R.drawable.ic_settings_section_app,
@@ -495,6 +572,19 @@ internal fun Settings(
                 showPersistentCountersDialog = false
             },
             onDismiss = { showPersistentCountersDialog = false },
+        )
+    }
+
+    if (showOfflineRoutinesDialog && uiState != null) {
+        OfflineUiRoutinesDialog(
+            routines = uiState.aiAgent.routines,
+            onImportRoutineJson = onAiImportRoutineJson,
+            onRunRoutine = { routine ->
+                onAiRunRoutine(routine)
+                showOfflineRoutinesDialog = false
+            },
+            onDeleteRoutine = onAiDeleteRoutine,
+            onDismiss = { showOfflineRoutinesDialog = false },
         )
     }
 }
@@ -1082,7 +1172,7 @@ private fun AutoAccessibilityFeedback.resolveMessage(context: Context): String {
 }
 
 @Composable
-private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
+internal fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
     val (containerColor, contentColor, border) = when (feedback.tone) {
         FeedbackTone.SUCCESS -> Triple(
             KlickrTheme.colors.success.copy(alpha = 0.14f),
@@ -1610,6 +1700,16 @@ private fun Context.copyCommandToClipboard(label: String, command: String) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(this, R.string.toast_adb_command_copied, Toast.LENGTH_SHORT).show()
     }
+}
+
+private fun Context.copySensitiveTextToClipboard(label: String, secret: String) {
+    val clip = ClipData.newPlainText(label, secret)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }
 
 @Composable

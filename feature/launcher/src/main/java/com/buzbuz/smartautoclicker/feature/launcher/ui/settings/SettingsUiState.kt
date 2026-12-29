@@ -22,6 +22,10 @@ import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.AndroidUserInfo
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentRunState
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiAgentDefaults
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AiProviderType
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutine
 import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
@@ -49,6 +53,8 @@ data class SettingsUiState(
     val multiUser: MultiUserSyncUiState = MultiUserSyncUiState(),
     /** State of the Persistent Counters editor dialog. */
     val persistentCounters: PersistentCountersUiState = PersistentCountersUiState(),
+    /** Non-secret state of the AI Agent & Loopback Bridge card. */
+    val aiAgent: AiAgentUiState = AiAgentUiState(),
 ) {
 
     data class Switch(
@@ -123,6 +129,27 @@ data class MultiUserSyncUiState(
     val isBusy: Boolean
         get() = isLoadingUsers || activeAction != null || isImportingSettings
 }
+
+/** Non-secret state of the AI Agent & Loopback Bridge settings card. */
+data class AiAgentUiState(
+    val providerType: AiProviderType = AiProviderType.GEMINI,
+    val baseUrl: String = AiProviderType.GEMINI.defaultBaseUrl,
+    val modelName: String = AiProviderType.GEMINI.defaultModelName,
+    val maxSteps: Int = AiAgentDefaults.DEFAULT_MAX_STEPS,
+    val hasApiKey: Boolean = false,
+    val isTestingConnection: Boolean = false,
+    val bridgeEnabled: Boolean = false,
+    val bridgePort: Int = AiAgentDefaults.DEFAULT_BRIDGE_PORT,
+    val bridgeRunning: Boolean = false,
+    val bridgeBoundPort: Int? = null,
+    val hasBearerToken: Boolean = false,
+    val maskedBearerTokenPreview: String = "",
+    val routines: List<OfflineUiRoutine> = emptyList(),
+    val isServiceConnected: Boolean = false,
+    val isOverlayShowing: Boolean = false,
+    val agentRunState: AgentRunState = AgentRunState.Idle,
+    val feedback: AutoAccessibilityFeedback? = null,
+)
 
 data class AdbGrantCommand(
     val type: GrantCommandType,

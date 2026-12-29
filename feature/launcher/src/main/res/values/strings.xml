@@ -334,4 +334,79 @@
     <string name="feedback_multi_user_settings_import_failed" translatable="false">Could not import settings JSON: %1$s</string>
     <string name="feedback_multi_user_picker_unavailable" translatable="false">No file picker app available to open JSON files.</string>
 
+    <!-- AI Agent & Loopback Bridge (S7.4) -->
+    <string name="title_ai_agent_settings" translatable="false">AI Agent &amp; Bridge</string>
+    <string name="desc_ai_agent_collapsed" translatable="false">BYOK Vision Agent, offline UI-Tree routines, and optional 127.0.0.1 loopback bridge.</string>
+    <string name="label_ai_agent_service_connected" translatable="false">Accessibility service connected</string>
+    <string name="label_ai_agent_service_disconnected" translatable="false">Accessibility service not running</string>
+    <string name="button_ai_agent_launch_overlay" translatable="false">Launch Floating AI Agent</string>
+    <string name="note_ai_agent_engine_limits" translatable="false">Offline UI-Tree routines work on standard Android apps, settings, and browsers. Unity/Unreal games (e.g. eFootball) should stay on OpenCV/OCR scenarios.</string>
+    <string name="label_ai_agent_state_running_routine" translatable="false">Running routine \"%1$s\" (%2$d/%3$d)</string>
+    <string name="label_ai_agent_state_running_agent" translatable="false">Agent running (%1$d/%2$d): %3$s</string>
+    <string name="label_ai_agent_state_completed" translatable="false">Completed: %1$s</string>
+    <string name="label_ai_agent_state_stopped" translatable="false">Stopped: %1$s</string>
+    <string name="label_ai_agent_state_failed" translatable="false">Failed: %1$s</string>
+    <string name="label_ai_agent_provider" translatable="false">AI Provider</string>
+    <string name="ai_provider_gemini" translatable="false">Gemini</string>
+    <string name="ai_provider_openai_compatible" translatable="false">OpenAI-compatible</string>
+    <string name="ai_provider_local_termux" translatable="false">Local Termux</string>
+    <string name="label_ai_agent_base_url" translatable="false">Base URL</string>
+    <string name="helper_ai_agent_base_url" translatable="false">Use HTTPS for remote hosts. HTTP is allowed only for 127.0.0.1 / localhost.</string>
+    <string name="label_ai_agent_model_name" translatable="false">Model name</string>
+    <string name="label_ai_agent_max_steps" translatable="false">Max steps</string>
+    <string name="label_ai_agent_api_key" translatable="false">API Key</string>
+    <string name="label_ai_agent_api_key_configured" translatable="false">Configured</string>
+    <string name="label_ai_agent_api_key_not_set" translatable="false">Not set</string>
+    <string name="label_ai_agent_api_key_new" translatable="false">New API key</string>
+    <string name="helper_ai_agent_api_key_optional" translatable="false">Optional for local Termux endpoints.</string>
+    <string name="helper_ai_agent_api_key_encrypted" translatable="false">Stored encrypted in AndroidKeyStore and never shown again.</string>
+    <string name="content_desc_ai_agent_show_key" translatable="false">Show API key draft</string>
+    <string name="content_desc_ai_agent_hide_key" translatable="false">Hide API key draft</string>
+    <string name="button_ai_agent_save_key" translatable="false">Save Key</string>
+    <string name="button_ai_agent_clear_key" translatable="false">Clear</string>
+    <string name="button_ai_agent_test_connection" translatable="false">Test Connection</string>
+    <string name="title_ai_agent_routines_section" translatable="false">Offline UI Routines</string>
+    <string name="label_ai_agent_saved_routines_count" translatable="false">Saved routines: %1$d</string>
+    <string name="button_ai_agent_manage_routines" translatable="false">Manage Offline Routines</string>
+    <string name="dialog_title_ai_agent_routines" translatable="false">Offline UI Routines</string>
+    <string name="message_ai_agent_routines_empty" translatable="false">No offline UI routines saved yet. Paste a routine JSON below to import one.</string>
+    <string name="label_ai_agent_routine_steps_count" translatable="false">%1$d step(s)</string>
+    <string name="button_ai_agent_run_routine" translatable="false">Run</string>
+    <string name="content_desc_ai_agent_delete_routine" translatable="false">Delete routine</string>
+    <string name="label_ai_agent_routine_json" translatable="false">Routine JSON</string>
+    <string name="placeholder_ai_agent_routine_json" translatable="false">{\"id\":\"demo\",\"name\":\"Demo\",\"steps\":[{\"type\":\"back\"}]}</string>
+    <string name="button_ai_agent_import_routine" translatable="false">Import Routine JSON</string>
+    <string name="button_ai_agent_close_dialog" translatable="false">Close</string>
+    <string name="title_ai_agent_bridge_section" translatable="false">Local Loopback Bridge (127.0.0.1)</string>
+    <string name="field_ai_agent_bridge_enabled_title" translatable="false">Enable local bridge</string>
+    <string name="field_ai_agent_bridge_enabled_desc" translatable="false">Start an authenticated HTTP bridge for local scripts or Termux.</string>
+    <string name="warning_ai_agent_bridge_loopback_only" translatable="false">Security notice: restricted strictly to 127.0.0.1 (localhost) with Bearer token auth. Not reachable from LAN/internet.</string>
+    <string name="label_ai_agent_bridge_status_running" translatable="false">Running on 127.0.0.1:%1$d</string>
+    <string name="label_ai_agent_bridge_status_stopped" translatable="false">Stopped</string>
+    <string name="label_ai_agent_bridge_port" translatable="false">Bridge port</string>
+    <string name="label_ai_agent_bridge_token" translatable="false">Bearer token</string>
+    <string name="label_ai_agent_token_not_set" translatable="false">Not generated yet</string>
+    <string name="button_ai_agent_copy_token" translatable="false">Copy</string>
+    <string name="button_ai_agent_regenerate_token" translatable="false">Regenerate</string>
+    <string name="feedback_ai_agent_service_not_connected" translatable="false">Accessibility service is not running. Enable Klick\'r in Accessibility settings first.</string>
+    <string name="feedback_ai_agent_overlay_launched" translatable="false">Floating AI Agent overlay launched.</string>
+    <string name="feedback_ai_agent_overlay_failed" translatable="false">Could not display the floating AI Agent overlay. Check overlay and accessibility permissions.</string>
+    <string name="feedback_ai_agent_api_key_empty" translatable="false">Enter an API key before saving.</string>
+    <string name="feedback_ai_agent_api_key_saved" translatable="false">API key saved.</string>
+    <string name="feedback_ai_agent_api_key_cleared" translatable="false">API key cleared.</string>
+    <string name="feedback_ai_agent_api_key_required" translatable="false">Configure an API key for the selected provider first.</string>
+    <string name="feedback_ai_agent_test_succeeded" translatable="false">Connection succeeded: %1$s</string>
+    <string name="feedback_ai_agent_test_failed" translatable="false">Connection failed: %1$s</string>
+    <string name="feedback_ai_agent_bridge_started" translatable="false">Loopback bridge running on 127.0.0.1:%1$d.</string>
+    <string name="feedback_ai_agent_bridge_restarted" translatable="false">Loopback bridge restarted on 127.0.0.1:%1$d.</string>
+    <string name="feedback_ai_agent_bridge_stopped" translatable="false">Loopback bridge stopped.</string>
+    <string name="feedback_ai_agent_bridge_start_failed" translatable="false">Could not start loopback bridge: %1$s</string>
+    <string name="feedback_ai_agent_token_copied" translatable="false">Token copied.</string>
+    <string name="feedback_ai_agent_token_regenerated" translatable="false">Token regenerated.</string>
+    <string name="feedback_ai_agent_routine_json_empty" translatable="false">Paste routine JSON before importing.</string>
+    <string name="feedback_ai_agent_routine_imported" translatable="false">Imported routine \"%1$s\".</string>
+    <string name="feedback_ai_agent_routine_import_failed" translatable="false">Invalid routine JSON: %1$s</string>
+    <string name="feedback_ai_agent_routine_started" translatable="false">Started routine \"%1$s\".</string>
+    <string name="feedback_ai_agent_routine_deleted" translatable="false">Routine deleted.</string>
+
 </resources>

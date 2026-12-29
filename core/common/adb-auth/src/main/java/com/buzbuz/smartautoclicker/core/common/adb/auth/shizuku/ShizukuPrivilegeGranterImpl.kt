@@ -28,6 +28,7 @@ import android.util.Log
 import com.buzbuz.smartautoclicker.core.base.di.Dispatcher
 import com.buzbuz.smartautoclicker.core.base.di.HiltCoroutineDispatchers.IO
 import com.buzbuz.smartautoclicker.core.base.extensions.safeStartActivity
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
@@ -231,7 +232,23 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
     override fun hasPermission(): Boolean =
         refreshStatus() == ShizukuStatus.READY
 
-    override suspend fun grantPrivileges(): PrivilegeGrantResult = grantMutex.withLock {
+    override suspend fun grantPrivileges(): PrivilegeGrantResult =
+        executeWithReadyShizuku {
+            executeGrantsViaUserService(
+                commands = ShizukuShellUserService.buildGrantCommands(context.packageName),
+            )
+        }
+
+    override suspend fun grantSinglePrivilege(type: GrantCommandType): PrivilegeGrantResult =
+        executeWithReadyShizuku {
+            executeGrantsViaUserService(
+                commands = listOf(ShizukuShellUserService.buildGrantCommand(context.packageName, type)),
+            )
+        }
+
+    private suspend fun executeWithReadyShizuku(
+        block: suspend () -> PrivilegeGrantResult,
+    ): PrivilegeGrantResult = grantMutex.withLock {
         withContext(ioDispatcher) {
             when (refreshStatus()) {
                 ShizukuStatus.NOT_INSTALLED -> return@withContext PrivilegeGrantResult.ShizukuNotInstalled
@@ -262,7 +279,7 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
                 return@withContext PrivilegeGrantResult.ShizukuNotRunning
             }
 
-            executeGrantsViaUserService()
+            block()
         }
     }
 
@@ -356,7 +373,7 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
         } ?: false
     }
 
-    private suspend fun executeGrantsViaUserService(): PrivilegeGrantResult {
+    private suspend fun executeGrantsViaUserService(commands: List<String>): PrivilegeGrantResult {
         val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val request = UserServiceRequest(
             componentName = ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
@@ -408,7 +425,6 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
             val service = IShizukuShellService.Stub.asInterface(binder)
                 ?: return PrivilegeGrantResult.Failed("Unable to acquire IShizukuShellService binder interface.")
 
-            val commands = ShizukuShellUserService.buildGrantCommands(context.packageName)
             val outputs = commands.map { command ->
                 val bundle = service.runCommand(command)
                 ShizukuShellUserService.commandOutputFromBundle(bundle)

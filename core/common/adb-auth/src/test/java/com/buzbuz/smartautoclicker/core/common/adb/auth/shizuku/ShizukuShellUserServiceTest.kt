@@ -18,11 +18,13 @@ package com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku
 
 import android.os.Build
 import android.os.Bundle
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku.ShizukuShellUserService.CommandOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,6 +33,47 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
 class ShizukuShellUserServiceTest {
+
+    @Test
+    fun `buildGrantCommand builds exact allowlisted command for each GrantCommandType`() {
+        val pkg = "  com.buzbuz.smartautoclicker.debug  "
+
+        assertEquals(
+            "pm grant com.buzbuz.smartautoclicker.debug android.permission.WRITE_SECURE_SETTINGS",
+            ShizukuShellUserService.buildGrantCommand(pkg, GrantCommandType.WRITE_SECURE_SETTINGS),
+        )
+        assertEquals(
+            "appops set com.buzbuz.smartautoclicker.debug ACCESS_RESTRICTED_SETTINGS allow",
+            ShizukuShellUserService.buildGrantCommand(pkg, GrantCommandType.ACCESS_RESTRICTED_SETTINGS),
+        )
+        assertEquals(
+            "appops set com.buzbuz.smartautoclicker.debug RUN_ANY_IN_BACKGROUND allow",
+            ShizukuShellUserService.buildGrantCommand(pkg, GrantCommandType.RUN_ANY_IN_BACKGROUND),
+        )
+    }
+
+    @Test
+    fun `buildGrantCommand rejects unsafe package names for all GrantCommandType values`() {
+        val unsafePackages = listOf(
+            "",
+            "   ",
+            "com.example; rm -rf /",
+            "com.example && id",
+            "123.invalid",
+            "com.example.",
+        )
+
+        for (type in GrantCommandType.entries) {
+            for (unsafe in unsafePackages) {
+                try {
+                    ShizukuShellUserService.buildGrantCommand(unsafe, type)
+                    fail("Expected IllegalArgumentException for type=$type package='$unsafe'")
+                } catch (_: IllegalArgumentException) {
+                    // Expected rejection.
+                }
+            }
+        }
+    }
 
     @Test
     fun `buildGrantCommands uses provided package name for all three commands`() {

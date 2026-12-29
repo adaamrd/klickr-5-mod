@@ -25,6 +25,12 @@ enum class ShizukuStatus {
     READY,
 }
 
+enum class GrantCommandType {
+    WRITE_SECURE_SETTINGS,
+    ACCESS_RESTRICTED_SETTINGS,
+    RUN_ANY_IN_BACKGROUND,
+}
+
 /** Grants Klick'r required shell permissions (`WRITE_SECURE_SETTINGS`, `appops`) through Shizuku. */
 interface ShizukuPrivilegeGranter {
 
@@ -37,6 +43,8 @@ interface ShizukuPrivilegeGranter {
     fun hasPermission(): Boolean
 
     suspend fun grantPrivileges(): PrivilegeGrantResult
+
+    suspend fun grantSinglePrivilege(type: GrantCommandType): PrivilegeGrantResult
 
     fun openShizuku(): Boolean
 }

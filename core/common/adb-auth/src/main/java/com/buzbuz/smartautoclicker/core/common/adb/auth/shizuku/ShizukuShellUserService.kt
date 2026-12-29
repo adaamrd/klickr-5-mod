@@ -17,6 +17,7 @@
 package com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku
 
 import android.os.Bundle
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -78,18 +79,25 @@ class ShizukuShellUserService() : IShizukuShellService.Stub() {
             "not allowed",
         )
 
-        /** Builds the privileged grant commands scoped to [packageName]. */
-        fun buildGrantCommands(packageName: String): List<String> {
+        /** Builds a single allowlisted privileged grant command scoped to [packageName]. */
+        fun buildGrantCommand(packageName: String, type: GrantCommandType): String {
             val sanitized = packageName.trim()
             require(SAFE_PACKAGE_NAME_REGEX.matches(sanitized)) {
                 "Invalid package name: $packageName"
             }
-            return listOf(
-                "pm grant $sanitized android.permission.WRITE_SECURE_SETTINGS",
-                "appops set $sanitized ACCESS_RESTRICTED_SETTINGS allow",
-                "appops set $sanitized RUN_ANY_IN_BACKGROUND allow",
-            )
+            return when (type) {
+                GrantCommandType.WRITE_SECURE_SETTINGS ->
+                    "pm grant $sanitized android.permission.WRITE_SECURE_SETTINGS"
+                GrantCommandType.ACCESS_RESTRICTED_SETTINGS ->
+                    "appops set $sanitized ACCESS_RESTRICTED_SETTINGS allow"
+                GrantCommandType.RUN_ANY_IN_BACKGROUND ->
+                    "appops set $sanitized RUN_ANY_IN_BACKGROUND allow"
+            }
         }
+
+        /** Builds the privileged grant commands scoped to [packageName]. */
+        fun buildGrantCommands(packageName: String): List<String> =
+            GrantCommandType.entries.map { buildGrantCommand(packageName, it) }
 
         /** Executes [command] via `sh -c`, draining stdout and stderr concurrently to avoid deadlock. */
         fun executeShellCommand(command: String): CommandOutput {

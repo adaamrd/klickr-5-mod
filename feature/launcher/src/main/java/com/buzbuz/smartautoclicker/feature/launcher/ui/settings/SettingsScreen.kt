@@ -29,15 +29,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -47,12 +51,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -74,6 +81,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -82,6 +90,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
@@ -145,6 +154,16 @@ fun SettingsScreen(
         onAutoGrantWirelessBackupToggle = viewModel::onAutoGrantWirelessBackupToggle,
         onReconnectNowClick = viewModel::reconnectAccessibilityNow,
         onCopyCommandClick = { label, command -> context.copyCommandToClipboard(label, command) },
+        onAdbGrantCommandClick = { type ->
+            val label = uiState?.autoAccessibility?.adbCommands
+                ?.firstOrNull { it.type == type }
+                ?.labelRes
+                ?.let(context::getString)
+                ?: type.name
+            viewModel.onAdbGrantCommandClicked(type) { command ->
+                context.copyCommandToClipboard(label, command)
+            }
+        },
         onShizukuGrantClick = viewModel::grantViaShizuku,
         onOpenShizukuClick = viewModel::openShizuku,
         onRefreshShizukuClick = viewModel::refreshShizukuStatus,
@@ -209,6 +228,7 @@ internal fun Settings(
     onAutoGrantWirelessBackupToggle: () -> Unit = {},
     onReconnectNowClick: () -> Unit = {},
     onCopyCommandClick: (label: String, command: String) -> Unit = { _, _ -> },
+    onAdbGrantCommandClick: (GrantCommandType) -> Unit = {},
     onShizukuGrantClick: () -> Unit = {},
     onOpenShizukuClick: () -> Unit = {},
     onRefreshShizukuClick: () -> Unit = {},
@@ -308,6 +328,7 @@ internal fun Settings(
                     onAutoGrantWirelessBackupToggle = onAutoGrantWirelessBackupToggle,
                     onReconnectNowClick = onReconnectNowClick,
                     onCopyCommandClick = onCopyCommandClick,
+                    onAdbGrantCommandClick = onAdbGrantCommandClick,
                     onShizukuGrantClick = onShizukuGrantClick,
                     onOpenShizukuClick = onOpenShizukuClick,
                     onRefreshShizukuClick = onRefreshShizukuClick,
@@ -393,6 +414,7 @@ private fun AutoAccessibilitySection(
     onAutoGrantWirelessBackupToggle: () -> Unit,
     onReconnectNowClick: () -> Unit,
     onCopyCommandClick: (label: String, command: String) -> Unit,
+    onAdbGrantCommandClick: (GrantCommandType) -> Unit,
     onShizukuGrantClick: () -> Unit,
     onOpenShizukuClick: () -> Unit,
     onRefreshShizukuClick: () -> Unit,
@@ -478,7 +500,7 @@ private fun AutoAccessibilitySection(
 
         ShizukuGrantCard(
             status = state.shizukuStatus,
-            isGranting = state.isShizukuGranting,
+            isGranting = state.isShizukuGranting || state.grantingCommandType != null,
             onGrantClick = onShizukuGrantClick,
             onOpenShizukuClick = onOpenShizukuClick,
             onRefreshClick = onRefreshShizukuClick,
@@ -499,6 +521,10 @@ private fun AutoAccessibilitySection(
         AdbCommandsCard(
             commands = state.adbCommands,
             combinedCommands = state.combinedAdbCommands,
+            isShizukuReady = state.shizukuStatus == ShizukuStatus.READY,
+            isAnyGranting = state.isShizukuGranting || state.grantingCommandType != null,
+            grantingCommandType = state.grantingCommandType,
+            onGrantCommandClick = onAdbGrantCommandClick,
             onCopyCommandClick = onCopyCommandClick,
         )
     }
@@ -1108,9 +1134,14 @@ private fun WirelessAdbCard(
 private fun AdbCommandsCard(
     commands: List<AdbGrantCommand>,
     combinedCommands: String,
+    isShizukuReady: Boolean,
+    isAnyGranting: Boolean,
+    grantingCommandType: GrantCommandType?,
+    onGrantCommandClick: (GrantCommandType) -> Unit,
     onCopyCommandClick: (label: String, command: String) -> Unit,
 ) {
     val copyAllLabel = stringResource(R.string.button_adb_copy_all)
+    var showRawCommands by rememberSaveable { mutableStateOf(false) }
 
     ContentCard(
         modifier = Modifier.fillMaxWidth(),
@@ -1124,48 +1155,126 @@ private fun AdbCommandsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            commands.forEachIndexed { index, item ->
-                if (index != 0) HorizontalFieldDivider()
-                val label = stringResource(item.labelRes)
-                Row(
+            commands.forEach { item ->
+                val isItemGranting = grantingCommandType == item.type
+                val badgeText = when (item.isVerifiedGranted) {
+                    true -> stringResource(R.string.adb_status_granted)
+                    false -> stringResource(R.string.adb_status_not_granted)
+                    null -> stringResource(
+                        if (isShizukuReady) R.string.adb_status_tap_to_grant else R.string.adb_status_copy_cmd
+                    )
+                }
+                val badgeColor = when (item.isVerifiedGranted) {
+                    true -> KlickrTheme.colors.success
+                    false -> MaterialTheme.colorScheme.error
+                    null -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                OutlinedButton(
+                    onClick = { onGrantCommandClick(item.type) },
+                    enabled = !isAnyGranting,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xxs),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (isItemGranting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(ButtonDefaults.IconSize),
+                                strokeWidth = 2.dp,
+                            )
+                        }
                         Text(
-                            text = label,
-                            style = KlickrTheme.typography.fieldTitle,
-                        )
-                        Text(
-                            text = item.command,
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = stringResource(item.labelRes),
+                            modifier = Modifier.weight(1f),
                             maxLines = 1,
-                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    IconButton(onClick = { onCopyCommandClick(label, item.command) }) {
-                        Icon(
-                            painter = painterResource(DesignSystemR.drawable.ds_ic_copy_small),
-                            contentDescription = stringResource(R.string.content_desc_copy_adb_command),
+                        Spacer(modifier = Modifier.width(KlickrTheme.spacing.xs))
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeColor,
+                            maxLines = 1,
                         )
                     }
                 }
             }
 
             if (commands.isNotEmpty()) {
-                IconTextButton(
-                    icon = DesignSystemR.drawable.ds_ic_copy,
-                    text = copyAllLabel,
-                    onClick = { onCopyCommandClick(copyAllLabel, combinedCommands) },
-                    style = IconTextButtonStyle.FilledTonal,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                HorizontalFieldDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showRawCommands = !showRawCommands }
+                        .padding(vertical = KlickrTheme.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.label_adb_show_raw_commands),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        painter = painterResource(
+                            if (showRawCommands) {
+                                DesignSystemR.drawable.ds_ic_chevron_up
+                            } else {
+                                DesignSystemR.drawable.ds_ic_chevron_down
+                            }
+                        ),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                if (showRawCommands) {
+                    commands.forEachIndexed { index, item ->
+                        if (index != 0) HorizontalFieldDivider()
+                        val label = stringResource(item.labelRes)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xxs),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = KlickrTheme.typography.fieldTitle,
+                                )
+                                Text(
+                                    text = item.command,
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            IconButton(onClick = { onCopyCommandClick(label, item.command) }) {
+                                Icon(
+                                    painter = painterResource(DesignSystemR.drawable.ds_ic_copy_small),
+                                    contentDescription = stringResource(R.string.content_desc_copy_adb_command),
+                                )
+                            }
+                        }
+                    }
+
+                    IconTextButton(
+                        icon = DesignSystemR.drawable.ds_ic_copy,
+                        text = copyAllLabel,
+                        onClick = { onCopyCommandClick(copyAllLabel, combinedCommands) },
+                        style = IconTextButtonStyle.FilledTonal,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
             Text(

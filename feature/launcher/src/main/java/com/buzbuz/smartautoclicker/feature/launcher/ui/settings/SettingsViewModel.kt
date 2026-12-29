@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
@@ -89,6 +90,9 @@ class SettingsViewModel @Inject constructor(
     private val hasWriteSecureSettings: MutableStateFlow<Boolean> =
         MutableStateFlow(autoAccessibilityEnabler.hasWriteSecureSettingsPermission())
 
+    private val sessionVerifiedGrants: MutableStateFlow<Set<GrantCommandType>> =
+        MutableStateFlow(emptySet())
+
     private val autoAccessibilityActionState: MutableStateFlow<AutoAccessibilityActionState> =
         MutableStateFlow(AutoAccessibilityActionState())
 
@@ -128,19 +132,32 @@ class SettingsViewModel @Inject constructor(
             ) { isEnabled, wirelessBackupEnabled ->
                 isEnabled to wirelessBackupEnabled
             },
-            hasWriteSecureSettings,
+            combine(hasWriteSecureSettings, sessionVerifiedGrants) { writeSecureGranted, verifiedGrants ->
+                writeSecureGranted to verifiedGrants
+            },
             shizukuGranter.status,
             wirelessGranter.state,
             autoAccessibilityActionState,
-        ) { (isEnabled, wirelessBackupEnabled), writeSecureGranted, shizukuStatus, wirelessState, actionState ->
+        ) { (isEnabled, wirelessBackupEnabled), (writeSecureGranted, verifiedGrants), shizukuStatus, wirelessState, actionState ->
             AutoAccessibilityUiState(
                 isEnabled = isEnabled,
                 isAutoGrantWirelessBackupEnabled = wirelessBackupEnabled,
                 hasWriteSecureSettingsPermission = writeSecureGranted,
                 packageName = packageName,
-                adbCommands = adbCommands,
+                adbCommands = adbCommands.map { command ->
+                    command.copy(
+                        isVerifiedGranted = when (command.type) {
+                            GrantCommandType.WRITE_SECURE_SETTINGS -> writeSecureGranted
+                            GrantCommandType.ACCESS_RESTRICTED_SETTINGS,
+                            GrantCommandType.RUN_ANY_IN_BACKGROUND -> {
+                                if (command.type in verifiedGrants) true else null
+                            }
+                        }
+                    )
+                },
                 shizukuStatus = shizukuStatus,
                 isShizukuGranting = actionState.isShizukuGranting,
+                grantingCommandType = actionState.grantingCommandType,
                 wirelessState = wirelessState,
                 feedback = actionState.feedback,
             )
@@ -182,6 +199,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             wirelessGranter.state.collect { state ->
                 if (state is WirelessPairingState.Succeeded) {
+                    sessionVerifiedGrants.update { it + GrantCommandType.entries }
                     refreshPermissions()
                 }
             }
@@ -431,7 +449,11 @@ class SettingsViewModel @Inject constructor(
             ShizukuStatus.READY -> Unit
         }
 
-        if (autoAccessibilityActionState.value.isShizukuGranting) return
+        if (autoAccessibilityActionState.value.isShizukuGranting ||
+            autoAccessibilityActionState.value.grantingCommandType != null
+        ) {
+            return
+        }
         autoAccessibilityActionState.update { it.copy(isShizukuGranting = true) }
 
         viewModelScope.launch {
@@ -440,6 +462,71 @@ class SettingsViewModel @Inject constructor(
                 handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_shizuku))
             } finally {
                 autoAccessibilityActionState.update { it.copy(isShizukuGranting = false) }
+                refreshPermissions()
+            }
+        }
+    }
+
+    fun onAdbGrantCommandClicked(type: GrantCommandType, copyToClipboard: (String) -> Unit) {
+        val command = adbCommands.firstOrNull { it.type == type } ?: return
+        if (shizukuGranter.refreshStatus() != ShizukuStatus.READY) {
+            copyToClipboard(command.command)
+            autoAccessibilityActionState.update {
+                it.copy(
+                    feedback = AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_adb_command_copied_shell,
+                        formatArgs = listOf(FeedbackArg.Res(command.labelRes)),
+                        tone = FeedbackTone.INFO,
+                    )
+                )
+            }
+            return
+        }
+
+        if (autoAccessibilityActionState.value.isShizukuGranting ||
+            autoAccessibilityActionState.value.grantingCommandType != null
+        ) {
+            return
+        }
+
+        autoAccessibilityActionState.update { it.copy(grantingCommandType = type) }
+        viewModelScope.launch {
+            try {
+                val result = shizukuGranter.grantSinglePrivilege(type)
+                if (result is PrivilegeGrantResult.Success) {
+                    sessionVerifiedGrants.update { it + type }
+                    refreshPermissions()
+                    if (type == GrantCommandType.WRITE_SECURE_SETTINGS && !isAccessibilityServiceRunning()) {
+                        val enableResult = reconnectAndPollAccessibility(
+                            forceCycle = true,
+                            cooldownMs = 0L,
+                        )
+                        autoAccessibilityActionState.update {
+                            it.copy(
+                                feedback = enableResult.toFeedback(
+                                    isServiceRunning = isAccessibilityServiceRunning(),
+                                )
+                            )
+                        }
+                    } else {
+                        autoAccessibilityActionState.update {
+                            it.copy(
+                                feedback = AutoAccessibilityFeedback(
+                                    messageRes = R.string.feedback_single_grant_succeeded,
+                                    formatArgs = listOf(FeedbackArg.Res(command.labelRes)),
+                                    tone = FeedbackTone.SUCCESS,
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    handlePrivilegeGrantResult(
+                        result = result,
+                        source = FeedbackArg.Res(R.string.feedback_source_shizuku),
+                    )
+                }
+            } finally {
+                autoAccessibilityActionState.update { it.copy(grantingCommandType = null) }
                 refreshPermissions()
             }
         }
@@ -557,6 +644,7 @@ class SettingsViewModel @Inject constructor(
     ) {
         when (result) {
             is PrivilegeGrantResult.Success -> {
+                sessionVerifiedGrants.update { it + GrantCommandType.entries }
                 if (settingsRepository.isAutoAccessibilityEnabled()) {
                     val enableResult = reconnectAndPollAccessibility(
                         forceCycle = !isAccessibilityServiceRunning(),
@@ -762,14 +850,17 @@ class SettingsViewModel @Inject constructor(
 internal fun buildAdbGrantCommands(packageName: String): List<AdbGrantCommand> =
     listOf(
         AdbGrantCommand(
+            type = GrantCommandType.WRITE_SECURE_SETTINGS,
             labelRes = R.string.label_adb_cmd_secure_settings,
             command = "pm grant $packageName android.permission.WRITE_SECURE_SETTINGS",
         ),
         AdbGrantCommand(
+            type = GrantCommandType.ACCESS_RESTRICTED_SETTINGS,
             labelRes = R.string.label_adb_cmd_restricted_settings,
             command = "appops set $packageName ACCESS_RESTRICTED_SETTINGS allow",
         ),
         AdbGrantCommand(
+            type = GrantCommandType.RUN_ANY_IN_BACKGROUND,
             labelRes = R.string.label_adb_cmd_background,
             command = "appops set $packageName RUN_ANY_IN_BACKGROUND allow",
         ),
@@ -777,6 +868,7 @@ internal fun buildAdbGrantCommands(packageName: String): List<AdbGrantCommand> =
 
 private data class AutoAccessibilityActionState(
     val isShizukuGranting: Boolean = false,
+    val grantingCommandType: GrantCommandType? = null,
     val feedback: AutoAccessibilityFeedback? = null,
 )
 

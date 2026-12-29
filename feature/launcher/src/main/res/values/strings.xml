@@ -273,4 +273,13 @@
     <string name="feedback_write_secure_settings_missing" translatable="false">WRITE_SECURE_SETTINGS is not granted yet. Use Shizuku, Wireless Debugging, or aShell You / ADB below.</string>
     <string name="feedback_accessibility_enable_failed" translatable="false">Failed to enable accessibility service: %1$s</string>
 
+    <!-- Interactive ADB Grant Buttons (S5.3) -->
+    <string name="adb_status_granted" translatable="false">Granted</string>
+    <string name="adb_status_not_granted" translatable="false">Not granted</string>
+    <string name="adb_status_tap_to_grant" translatable="false">Tap to grant</string>
+    <string name="adb_status_copy_cmd" translatable="false">Tap to copy</string>
+    <string name="label_adb_show_raw_commands" translatable="false">Show raw ADB commands</string>
+    <string name="feedback_adb_command_copied_shell" translatable="false">Copied \"%1$s\". Run it in aShell You or adb shell.</string>
+    <string name="feedback_single_grant_succeeded" translatable="false">Granted \"%1$s\" via Shizuku.</string>
+
 </resources>

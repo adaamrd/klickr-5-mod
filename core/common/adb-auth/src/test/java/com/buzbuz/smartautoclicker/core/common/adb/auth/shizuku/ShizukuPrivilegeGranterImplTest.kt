@@ -27,6 +27,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -306,6 +307,125 @@ class ShizukuPrivilegeGranterImplTest {
         assertNotNull(started)
         assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertEquals(launcherActivity, started.component)
+    }
+
+    @Test
+    fun `grantSinglePrivilege returns ShizukuNotInstalled when package missing and binder dead`() =
+        runTest(testDispatcher) {
+            val result = createGranter().grantSinglePrivilege(GrantCommandType.WRITE_SECURE_SETTINGS)
+
+            assertEquals(PrivilegeGrantResult.ShizukuNotInstalled, result)
+            assertEquals(0, gateway.bindCount)
+        }
+
+    @Test
+    fun `grantSinglePrivilege returns ShizukuNotRunning when package installed but binder dead`() =
+        runTest(testDispatcher) {
+            installShizukuPackage()
+
+            val result = createGranter().grantSinglePrivilege(GrantCommandType.ACCESS_RESTRICTED_SETTINGS)
+
+            assertEquals(PrivilegeGrantResult.ShizukuNotRunning, result)
+            assertEquals(0, gateway.bindCount)
+        }
+
+    @Test
+    fun `grantSinglePrivilege returns ShizukuPermissionDenied when user denies permission prompt`() =
+        runTest(testDispatcher) {
+            installShizukuPackage()
+            gateway.binderAlive = true
+            gateway.permission = PackageManager.PERMISSION_DENIED
+            gateway.requestPermissionOutcome = PackageManager.PERMISSION_DENIED
+
+            val result = createGranter().grantSinglePrivilege(GrantCommandType.RUN_ANY_IN_BACKGROUND)
+
+            assertEquals(PrivilegeGrantResult.ShizukuPermissionDenied, result)
+            assertEquals(1, gateway.requestPermissionCalls)
+            assertEquals(0, gateway.permissionListeners.size)
+            assertEquals(0, gateway.bindCount)
+        }
+
+    @Test
+    fun `grantSinglePrivilege executes only the requested allowlisted command and unbinds in finally`() =
+        runTest(testDispatcher) {
+            installShizukuPackage()
+            gateway.binderAlive = true
+            gateway.permission = PackageManager.PERMISSION_GRANTED
+            val expectedCommands = mapOf(
+                GrantCommandType.WRITE_SECURE_SETTINGS to
+                    "pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS",
+                GrantCommandType.ACCESS_RESTRICTED_SETTINGS to
+                    "appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow",
+                GrantCommandType.RUN_ANY_IN_BACKGROUND to
+                    "appops set ${context.packageName} RUN_ANY_IN_BACKGROUND allow",
+            )
+            val granter = createGranter()
+
+            expectedCommands.entries.forEachIndexed { index, (type, expectedCommand) ->
+                val stub = FakeShellService { command ->
+                    bundleOf(exitCode = 0, stdout = "ok:$command", stderr = "")
+                }
+                gateway.onBind = { _, conn ->
+                    conn.onServiceConnected(
+                        ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
+                        stub,
+                    )
+                }
+
+                val result = granter.grantSinglePrivilege(type)
+
+                assertTrue("Expected Success for $type", result is PrivilegeGrantResult.Success)
+                assertEquals(listOf(expectedCommand), stub.executedCommands)
+                assertEquals(index + 1, gateway.bindCount)
+                assertEquals(index + 1, gateway.unbindCount)
+                assertEquals(true, gateway.lastUnbindRemove)
+            }
+        }
+
+    @Test
+    fun `grantSinglePrivilege returns HyperOsSecurityBlocked and unbinds when SecurityException occurs`() =
+        runTest(testDispatcher) {
+            installShizukuPackage()
+            gateway.binderAlive = true
+            gateway.permission = PackageManager.PERMISSION_GRANTED
+            val stub = FakeShellService {
+                bundleOf(
+                    exitCode = 255,
+                    stdout = "",
+                    stderr = "java.lang.SecurityException: GRANT_RUNTIME_PERMISSIONS denied",
+                )
+            }
+            gateway.onBind = { _, conn ->
+                conn.onServiceConnected(
+                    ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
+                    stub,
+                )
+            }
+
+            val result = createGranter().grantSinglePrivilege(GrantCommandType.ACCESS_RESTRICTED_SETTINGS)
+
+            assertTrue(result is PrivilegeGrantResult.HyperOsSecurityBlocked)
+            val blocked = result as PrivilegeGrantResult.HyperOsSecurityBlocked
+            assertTrue(blocked.guidance.contains("USB debugging (Security settings)"))
+            assertEquals(1, gateway.unbindCount)
+            assertEquals(
+                listOf("appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow"),
+                stub.executedCommands,
+            )
+        }
+
+    @Test
+    fun `grantSinglePrivilege always unbinds when bindUserService throws`() = runTest(testDispatcher) {
+        installShizukuPackage()
+        gateway.binderAlive = true
+        gateway.permission = PackageManager.PERMISSION_GRANTED
+        gateway.onBind = { _, _ -> throw IllegalStateException("bind failed") }
+
+        val result = createGranter().grantSinglePrivilege(GrantCommandType.WRITE_SECURE_SETTINGS)
+
+        assertTrue(result is PrivilegeGrantResult.Failed)
+        assertEquals(1, gateway.bindCount)
+        assertEquals(1, gateway.unbindCount)
     }
 
     private fun createGranter(): ShizukuPrivilegeGranterImpl =

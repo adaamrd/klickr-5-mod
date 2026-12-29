@@ -18,6 +18,7 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import androidx.annotation.StringRes
 
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
 import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
@@ -59,6 +60,7 @@ data class AutoAccessibilityUiState(
     val adbCommands: List<AdbGrantCommand> = emptyList(),
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val isShizukuGranting: Boolean = false,
+    val grantingCommandType: GrantCommandType? = null,
     val wirelessState: WirelessPairingState = WirelessPairingState.Idle,
     val feedback: AutoAccessibilityFeedback? = null,
 ) {
@@ -78,8 +80,10 @@ data class EngineReliabilityUiState(
 )
 
 data class AdbGrantCommand(
+    val type: GrantCommandType,
     @param:StringRes val labelRes: Int,
     val command: String,
+    val isVerifiedGranted: Boolean? = null,
 )
 
 sealed interface FeedbackArg {

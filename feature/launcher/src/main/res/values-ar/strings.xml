@@ -317,4 +317,13 @@
     <string name="feedback_write_secure_settings_missing" tools:ignore="ExtraTranslation">إذن WRITE_SECURE_SETTINGS غير ممنوح بعد. استخدم Shizuku أو تصحيح الأخطاء اللاسلكي أو aShell You / ADB أدناه.</string>
     <string name="feedback_accessibility_enable_failed" tools:ignore="ExtraTranslation">تعذّر تفعيل خدمة إمكانية الوصول: %1$s</string>
 
+    <!-- Interactive ADB Grant Buttons (S5.3) -->
+    <string name="adb_status_granted" tools:ignore="ExtraTranslation">ممنوح</string>
+    <string name="adb_status_not_granted" tools:ignore="ExtraTranslation">غير ممنوح</string>
+    <string name="adb_status_tap_to_grant" tools:ignore="ExtraTranslation">اضغط للمنح</string>
+    <string name="adb_status_copy_cmd" tools:ignore="ExtraTranslation">اضغط للنسخ</string>
+    <string name="label_adb_show_raw_commands" tools:ignore="ExtraTranslation">عرض أوامر ADB النصية</string>
+    <string name="feedback_adb_command_copied_shell" tools:ignore="ExtraTranslation">تم نسخ \"%1$s\". نفّذه في aShell You أو adb shell.</string>
+    <string name="feedback_single_grant_succeeded" tools:ignore="ExtraTranslation">تم منح \"%1$s\" عبر Shizuku.</string>
+
 </resources>

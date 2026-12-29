@@ -22,6 +22,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
@@ -756,6 +757,132 @@ class SettingsViewModelTest {
         verify(exactly = 1) { mockWirelessGranter.openNotificationSettings() }
         coVerify(exactly = 1) { mockWirelessGranter.grantWithPairedConnection() }
         verify(exactly = 1) { mockWirelessGranter.resetState() }
+    }
+
+    @Test
+    fun `adb command status badges stay honest until verified grant succeeds`() = runTest {
+        collectUiState()
+
+        val initialByType = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(false, initialByType[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
+        assertNull(initialByType[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
+        assertNull(initialByType[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+
+        every { mockAutoAccessibilityEnabler.hasWriteSecureSettingsPermission() } returns true
+        viewModel.refreshPermissions()
+
+        val afterSecureGranted = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(true, afterSecureGranted[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
+        assertNull(afterSecureGranted[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
+        assertNull(afterSecureGranted[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        coEvery {
+            mockShizukuGranter.grantSinglePrivilege(GrantCommandType.ACCESS_RESTRICTED_SETTINGS)
+        } returns PrivilegeGrantResult.Success()
+
+        viewModel.onAdbGrantCommandClicked(GrantCommandType.ACCESS_RESTRICTED_SETTINGS) {}
+
+        val afterSingleAppOp = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(true, afterSingleAppOp[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
+        assertNull(afterSingleAppOp[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+
+        coEvery { mockShizukuGranter.grantPrivileges() } returns PrivilegeGrantResult.Success()
+        viewModel.grantViaShizuku()
+
+        val afterFullGrant = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(true, afterFullGrant[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
+        assertEquals(true, afterFullGrant[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
+        assertEquals(true, afterFullGrant[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+    }
+
+    @Test
+    fun `onAdbGrantCommandClicked runs single grant via Shizuku and force-cycles only for stopped WRITE_SECURE_SETTINGS`() =
+        runTest {
+            shizukuStatusFlow.value = ShizukuStatus.READY
+            mockPermissionsStates(
+                listOf(
+                    ServicePermissionState(ServicePermission.OVERLAY, isGranted = true),
+                    ServicePermissionState(ServicePermission.ACCESSIBILITY_SERVICE, isGranted = false),
+                    ServicePermissionState(ServicePermission.NOTIFICATION, isGranted = true),
+                )
+            )
+            coEvery {
+                mockShizukuGranter.grantSinglePrivilege(GrantCommandType.RUN_ANY_IN_BACKGROUND)
+            } returns PrivilegeGrantResult.Success()
+            coEvery {
+                mockShizukuGranter.grantSinglePrivilege(GrantCommandType.WRITE_SECURE_SETTINGS)
+            } returns PrivilegeGrantResult.Success()
+            coEvery {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = true,
+                    cycleDelayMs = any(),
+                    cooldownMs = 0L,
+                )
+            } returns AutoAccessibilityEnableResult.Restarted
+            collectUiState()
+
+            viewModel.onAdbGrantCommandClicked(GrantCommandType.RUN_ANY_IN_BACKGROUND) {}
+            coVerify(exactly = 1) {
+                mockShizukuGranter.grantSinglePrivilege(GrantCommandType.RUN_ANY_IN_BACKGROUND)
+            }
+            coVerify(exactly = 0) {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = any(),
+                    cycleDelayMs = any(),
+                    cooldownMs = any(),
+                )
+            }
+            assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+            assertEquals(
+                R.string.feedback_single_grant_succeeded,
+                requireUiState().autoAccessibility.feedback?.messageRes,
+            )
+
+            viewModel.onAdbGrantCommandClicked(GrantCommandType.WRITE_SECURE_SETTINGS) {}
+            testDispatcher.scheduler.advanceTimeBy(1_500L)
+            testDispatcher.scheduler.runCurrent()
+
+            coVerify(exactly = 1) {
+                mockShizukuGranter.grantSinglePrivilege(GrantCommandType.WRITE_SECURE_SETTINGS)
+            }
+            coVerify(exactly = 1) {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = true,
+                    cycleDelayMs = any(),
+                    cooldownMs = 0L,
+                )
+            }
+            assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+            assertEquals(
+                R.string.feedback_accessibility_restarted_stopped,
+                requireUiState().autoAccessibility.feedback?.messageRes,
+            )
+            assertNull(requireUiState().autoAccessibility.grantingCommandType)
+        }
+
+    @Test
+    fun `onAdbGrantCommandClicked copies command when Shizuku is not READY`() = runTest {
+        shizukuStatusFlow.value = ShizukuStatus.NOT_RUNNING
+        val copiedCommands = mutableListOf<String>()
+        collectUiState()
+
+        viewModel.onAdbGrantCommandClicked(GrantCommandType.ACCESS_RESTRICTED_SETTINGS) { command ->
+            copiedCommands.add(command)
+        }
+
+        coVerify(exactly = 0) { mockShizukuGranter.grantSinglePrivilege(any()) }
+        assertEquals(
+            listOf("appops set $PACKAGE_NAME ACCESS_RESTRICTED_SETTINGS allow"),
+            copiedCommands,
+        )
+        val feedback = requireUiState().autoAccessibility.feedback
+        assertEquals(FeedbackTone.INFO, feedback?.tone)
+        assertEquals(R.string.feedback_adb_command_copied_shell, feedback?.messageRes)
+        assertEquals(
+            listOf(FeedbackArg.Res(R.string.label_adb_cmd_restricted_settings)),
+            feedback?.formatArgs,
+        )
     }
 
     @Test

@@ -374,3 +374,33 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
   - Commit Arabic `values-ar/` localization separately, then trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to produce the signed `arm64-v8a` release APK and run `static_gate.py --mode strict --cpp-unlocked --apk`.
 
 
+---
+
+## 11. Arabic Localization (`values-ar/`) & Final Pre-Release Audit (2026-12-29)
+
+- **Branch:** `mod-5.0.0-beta01` (base `d97be17`)
+- **Atomic Commits:**
+  - `5b089f8` `fix(phase4): correct helper_mini_hud_pinned_counter copy` (`1` file)
+  - `a5ce20d` `i18n(ar): translate Phase 1-4 mod strings to values-ar` (`6` files, incl. new `core/common/adb-auth/src/main/res/values-ar/strings.xml`)
+- **Arabic Translation Counts (`158` entries total):**
+  - `core/common/adb-auth`: `13` (new file)
+  - `core/common/quality`: `13`
+  - `feature/backup`: `6`
+  - `feature/launcher`: `102` (`list_header_settings_engine_reliability` = `المحرك والموثوقية`, `17` chars)
+  - `feature/overlay-config-smart`: `8`
+  - `feature/overlay-debugging`: `16`
+  - Added `xmlns:tools="http://schemas.android.com/tools"` + `tools:ignore="ExtraTranslation"` on all `158` added entries; `translatable="false"` untouched on default `values/strings.xml`.
+- **Audit Result (`bc98a4e..d97be17` + `rememberSyncedTextFieldState`):**
+  - `rememberSyncedTextFieldState` + `.trim()` (`setMiniHudPinnedCounterName`, `setSafetyGuardWatchedCounterName`): NOT defective — while focused, `LaunchedEffect(value, isFocused)` guards `setTextAndPlaceCursorAtEnd` with `!isFocused`, so trailing spaces are not swallowed when typing multi-word names like `"Coins Earned"` (trimmed on blur). Minor non-bug: redundant `dataStore.edit` on repeated/trailing spaces and brief async stale-value flash if blurred before DataStore re-emits.
+  - Copy fix applied: `helper_mini_hud_pinned_counter` (EN & AR) updated from `"Leave blank to hide."` to `"Leave blank to show the first active counter."` matching `MainMenuModel.kt:276-290` (`formatMiniHudCounterText`).
+  - Informational C++ notes (NO C++ edits made): `text_recognizer.cpp:31` allows `':'` in `isDigitWhitelistToken` while `TextMatcher::isNumber` (`text_matcher.cpp:254-270`) rejects `':'`; `ColorMatcher::matchColorHsv` (`color_matcher.cpp:105,108`) clamps `NaN` `minMatchedRatio` to `0.0` (currently unwired; `detector.cpp:83` calls legacy RGB `matchColor`).
+  - Verified clean: `0` `::` inside `data class` constructors, `VIBRATE` declared once, native C++ configs/locks intact, OCR throttle cache invalidation & `cropHsv` clean.
+  - Scope confirmed: ONLY those `6` modules have new strings in `ea4d2be..HEAD`.
+- **Verification Gates (all exit `0`, `-PabiFilters=arm64-v8a`, `/tmp/maven-mirror.init.gradle` used for Maven HTTP `429` and deleted):**
+  - `python3 scripts/static_gate.py --mode strict --cpp-unlocked`: `RESULT: PASS`
+  - Python `ElementTree` XML validation + duplicate/placeholder checks: `PASS` across all `7` XML files
+  - Compile-first `compileFDroidDebugKotlin` (`adb-auth`, `quality`, `backup`, `overlay-config-smart`, `overlay-debugging`, `launcher`, `smartautoclicker`): `BUILD SUCCESSFUL` (`4m 32s`)
+  - `testFDroidDebugUnitTest`: skipped (no Kotlin source changed)
+  - `lintFDroidDebug` (`6` resource modules): `BUILD SUCCESSFUL` (`3m 21s`), `0` errors, `0` `MissingTranslation`, `0` `ExtraTranslation` (`adb-auth` `0/5`, `launcher` `0/3`, `quality`/`backup`/`overlay-config-smart`/`overlay-debugging` `0/0`)
+- **Next Step:**
+  - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` (`cpp_unlocked=true`) for signed `arm64-v8a` release APK + `static_gate.py --mode strict --cpp-unlocked --apk`.

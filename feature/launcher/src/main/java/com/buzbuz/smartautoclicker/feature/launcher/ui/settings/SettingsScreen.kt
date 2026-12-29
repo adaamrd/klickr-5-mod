@@ -17,6 +17,7 @@
 package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -29,15 +30,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +60,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +92,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -121,6 +128,7 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ScreenPrevie
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProPurchase
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerPreset
 import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProCheckState
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiState
@@ -148,6 +156,12 @@ fun SettingsScreen(
     ) { granted ->
         if (granted) viewModel.startWirelessPairing()
         else viewModel.openNotificationSettings()
+    }
+
+    val importSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let(viewModel::importSettingsJsonFromUri)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshPermissions() }
@@ -188,8 +202,21 @@ fun SettingsScreen(
         },
         onOpenNotificationSettings = viewModel::openNotificationSettings,
         onResetWirelessPairing = viewModel::resetWirelessPairing,
+        onRefreshSecondaryUsers = viewModel::refreshSecondaryUsers,
+        onInstallAndGrantForUser = viewModel::installAndGrantForUser,
+        onSyncSettingsToUser = viewModel::syncSettingsToUser,
+        onSyncScenariosToUser = viewModel::syncScenariosToUser,
+        onImportSettingsClick = {
+            try {
+                importSettingsLauncher.launch(SETTINGS_IMPORT_MIME_TYPES)
+            } catch (_: ActivityNotFoundException) {
+                viewModel.onSettingsImportPickerUnavailable()
+            }
+        },
         onAdaptiveFpsToggle = viewModel::toggleAdaptiveFps,
+        onVolumeKeyToggle = viewModel::toggleVolumeKeyToggle,
         onHumanizerEnabledChange = viewModel::setHumanizerEnabled,
+        onHumanizerPresetSelected = viewModel::setHumanizerPreset,
         onHumanizerPositionOffsetChange = viewModel::setHumanizerPositionOffset,
         onHumanizerDurationJitterChange = viewModel::setHumanizerDurationJitter,
         onHumanizerPauseJitterChange = viewModel::setHumanizerPauseJitter,
@@ -198,6 +225,7 @@ fun SettingsScreen(
         onTouchGracePauseDurationChange = viewModel::setTouchGracePauseDurationMs,
         onFreezeWatchdogEnabledChange = viewModel::setFreezeWatchdogEnabled,
         onFreezeWatchdogTimeoutChange = viewModel::setFreezeWatchdogTimeoutSeconds,
+        onFreezeWatchdogRecoveryGroupIdChange = viewModel::setFreezeWatchdogRecoveryGroupId,
         onFreezeWatchdogPauseOnFreezeChange = viewModel::setFreezeWatchdogPauseOnFreeze,
         onStepConfirmEnabledChange = viewModel::setStepConfirmEnabled,
         onStepConfirmMaxWaitChange = viewModel::setStepConfirmMaxWaitMs,
@@ -205,6 +233,9 @@ fun SettingsScreen(
         onSafetyGuardCounterNameChange = viewModel::setSafetyGuardWatchedCounterName,
         onSafetyGuardMaxValueChange = viewModel::setSafetyGuardMaxCounterValue,
         onSafetyGuardStopOnCapChange = viewModel::setSafetyGuardStopOnCap,
+        onOpenPersistentCounters = viewModel::openPersistentCountersDialog,
+        onSelectPersistentCounterScenario = viewModel::selectPersistentCounterScenario,
+        onSavePersistentCounters = viewModel::savePersistentCounterNames,
         onMiniHudPinnedCounterNameChanged = viewModel::setMiniHudPinnedCounterName,
         onPrivacySettingsClick = dropUnlessResumed { activity?.let(viewModel::showPrivacySettings) },
         onTroubleshootingClick = dropUnlessResumed { activity?.let(viewModel::showTroubleshootingDialog) },
@@ -247,8 +278,15 @@ internal fun Settings(
     onRequestNotificationPermission: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
     onResetWirelessPairing: () -> Unit = {},
+    onRefreshSecondaryUsers: () -> Unit = {},
+    onInstallAndGrantForUser: (Int) -> Unit = {},
+    onSyncSettingsToUser: (Int) -> Unit = {},
+    onSyncScenariosToUser: (Int) -> Unit = {},
+    onImportSettingsClick: () -> Unit = {},
     onAdaptiveFpsToggle: () -> Unit = {},
+    onVolumeKeyToggle: () -> Unit = {},
     onHumanizerEnabledChange: (Boolean) -> Unit = {},
+    onHumanizerPresetSelected: (HumanizerPreset) -> Unit = {},
     onHumanizerPositionOffsetChange: (String) -> Unit = {},
     onHumanizerDurationJitterChange: (String) -> Unit = {},
     onHumanizerPauseJitterChange: (String) -> Unit = {},
@@ -257,6 +295,7 @@ internal fun Settings(
     onTouchGracePauseDurationChange: (String) -> Unit = {},
     onFreezeWatchdogEnabledChange: (Boolean) -> Unit = {},
     onFreezeWatchdogTimeoutChange: (String) -> Unit = {},
+    onFreezeWatchdogRecoveryGroupIdChange: (String) -> Unit = {},
     onFreezeWatchdogPauseOnFreezeChange: (Boolean) -> Unit = {},
     onStepConfirmEnabledChange: (Boolean) -> Unit = {},
     onStepConfirmMaxWaitChange: (String) -> Unit = {},
@@ -264,6 +303,9 @@ internal fun Settings(
     onSafetyGuardCounterNameChange: (String) -> Unit = {},
     onSafetyGuardMaxValueChange: (String) -> Unit = {},
     onSafetyGuardStopOnCapChange: (Boolean) -> Unit = {},
+    onOpenPersistentCounters: () -> Unit = {},
+    onSelectPersistentCounterScenario: (Long) -> Unit = {},
+    onSavePersistentCounters: (scenarioId: Long, rawNames: String) -> Unit = { _, _ -> },
     onMiniHudPinnedCounterNameChanged: (String) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -272,6 +314,7 @@ internal fun Settings(
     val proFieldRequester = remember { BringIntoViewRequester() }
     var isScrolledToPro by rememberSaveable { mutableStateOf(false) }
     var lastShownFeedbackId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showPersistentCountersDialog by rememberSaveable { mutableStateOf(false) }
 
     val latestFeedback = uiState?.autoAccessibility?.feedback
     LaunchedEffect(latestFeedback) {
@@ -348,6 +391,7 @@ internal fun Settings(
 
                 AutoAccessibilitySection(
                     state = uiState.autoAccessibility,
+                    multiUserState = uiState.multiUser,
                     onToggle = onAutoAccessibilityToggle,
                     onAutoGrantWirelessBackupToggle = onAutoGrantWirelessBackupToggle,
                     onReconnectNowClick = onReconnectNowClick,
@@ -364,6 +408,11 @@ internal fun Settings(
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenNotificationSettings = onOpenNotificationSettings,
                     onResetWirelessPairing = onResetWirelessPairing,
+                    onRefreshSecondaryUsers = onRefreshSecondaryUsers,
+                    onInstallAndGrantForUser = onInstallAndGrantForUser,
+                    onSyncSettingsToUser = onSyncSettingsToUser,
+                    onSyncScenariosToUser = onSyncScenariosToUser,
+                    onImportSettingsClick = onImportSettingsClick,
                 )
 
                 // Scenario filters switch is available on all devices, the section is never empty
@@ -381,7 +430,9 @@ internal fun Settings(
                 EngineReliabilitySection(
                     state = uiState.engineReliability,
                     onAdaptiveFpsToggle = onAdaptiveFpsToggle,
+                    onVolumeKeyToggle = onVolumeKeyToggle,
                     onHumanizerEnabledChange = onHumanizerEnabledChange,
+                    onHumanizerPresetSelected = onHumanizerPresetSelected,
                     onHumanizerPositionOffsetChange = onHumanizerPositionOffsetChange,
                     onHumanizerDurationJitterChange = onHumanizerDurationJitterChange,
                     onHumanizerPauseJitterChange = onHumanizerPauseJitterChange,
@@ -390,6 +441,7 @@ internal fun Settings(
                     onTouchGracePauseDurationChange = onTouchGracePauseDurationChange,
                     onFreezeWatchdogEnabledChange = onFreezeWatchdogEnabledChange,
                     onFreezeWatchdogTimeoutChange = onFreezeWatchdogTimeoutChange,
+                    onFreezeWatchdogRecoveryGroupIdChange = onFreezeWatchdogRecoveryGroupIdChange,
                     onFreezeWatchdogPauseOnFreezeChange = onFreezeWatchdogPauseOnFreezeChange,
                     onStepConfirmEnabledChange = onStepConfirmEnabledChange,
                     onStepConfirmMaxWaitChange = onStepConfirmMaxWaitChange,
@@ -397,6 +449,10 @@ internal fun Settings(
                     onSafetyGuardCounterNameChange = onSafetyGuardCounterNameChange,
                     onSafetyGuardMaxValueChange = onSafetyGuardMaxValueChange,
                     onSafetyGuardStopOnCapChange = onSafetyGuardStopOnCapChange,
+                    onManagePersistentCountersClick = {
+                        onOpenPersistentCounters()
+                        showPersistentCountersDialog = true
+                    },
                     onMiniHudPinnedCounterNameChanged = onMiniHudPinnedCounterNameChanged,
                 )
 
@@ -413,9 +469,9 @@ internal fun Settings(
                     SelectorField(title = stringResource(R.string.field_privacy), onClick = onPrivacySettingsClick)
                 }
                 HorizontalFieldDivider()
-                DataDisplayField(
+                AppVersionField(
                     title = stringResource(R.string.field_app_version),
-                    description = FieldDescription.Single(uiState.appVersion),
+                    version = uiState.appVersion,
                 )
                 if (uiState.pro != null) {
                     HorizontalFieldDivider()
@@ -429,11 +485,54 @@ internal fun Settings(
             }
         }
     }
+
+    if (showPersistentCountersDialog && uiState != null) {
+        PersistentCountersDialog(
+            state = uiState.persistentCounters,
+            onScenarioSelected = onSelectPersistentCounterScenario,
+            onSave = { scenarioId, rawNames ->
+                onSavePersistentCounters(scenarioId, rawNames)
+                showPersistentCountersDialog = false
+            },
+            onDismiss = { showPersistentCountersDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AppVersionField(
+    title: String,
+    version: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = KlickrTheme.dimensions.fieldMinHeight),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.padding(vertical = KlickrTheme.spacing.xxs),
+            style = KlickrTheme.typography.fieldTitle,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = version,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = KlickrTheme.spacing.xxs),
+                style = KlickrTheme.typography.fieldDescription.copy(textDirection = TextDirection.Ltr),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
 private fun AutoAccessibilitySection(
     state: AutoAccessibilityUiState,
+    multiUserState: MultiUserSyncUiState,
     onToggle: (Boolean) -> Unit,
     onAutoGrantWirelessBackupToggle: () -> Unit,
     onReconnectNowClick: () -> Unit,
@@ -450,6 +549,11 @@ private fun AutoAccessibilitySection(
     onRequestNotificationPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onResetWirelessPairing: () -> Unit,
+    onRefreshSecondaryUsers: () -> Unit,
+    onInstallAndGrantForUser: (Int) -> Unit,
+    onSyncSettingsToUser: (Int) -> Unit,
+    onSyncScenariosToUser: (Int) -> Unit,
+    onImportSettingsClick: () -> Unit,
 ) {
     val wirelessHyperOsGuidance = (state.wirelessState as? WirelessPairingState.Failed)?.hyperOsGuidance
     val activeHyperOsGuidance = state.feedback?.hyperOsGuidance ?: wirelessHyperOsGuidance
@@ -555,6 +659,16 @@ private fun AutoAccessibilitySection(
             onGrantCommandClick = onAdbGrantCommandClick,
             onCopyCommandClick = onCopyCommandClick,
         )
+
+        MultiUserSyncCard(
+            state = multiUserState,
+            shizukuStatus = state.shizukuStatus,
+            onRefreshUsersClick = onRefreshSecondaryUsers,
+            onInstallAndGrantClick = onInstallAndGrantForUser,
+            onSyncSettingsClick = onSyncSettingsToUser,
+            onSyncScenariosClick = onSyncScenariosToUser,
+            onImportSettingsClick = onImportSettingsClick,
+        )
     }
 }
 
@@ -562,7 +676,9 @@ private fun AutoAccessibilitySection(
 private fun EngineReliabilitySection(
     state: EngineReliabilityUiState,
     onAdaptiveFpsToggle: () -> Unit,
+    onVolumeKeyToggle: () -> Unit,
     onHumanizerEnabledChange: (Boolean) -> Unit,
+    onHumanizerPresetSelected: (HumanizerPreset) -> Unit,
     onHumanizerPositionOffsetChange: (String) -> Unit,
     onHumanizerDurationJitterChange: (String) -> Unit,
     onHumanizerPauseJitterChange: (String) -> Unit,
@@ -571,6 +687,7 @@ private fun EngineReliabilitySection(
     onTouchGracePauseDurationChange: (String) -> Unit,
     onFreezeWatchdogEnabledChange: (Boolean) -> Unit,
     onFreezeWatchdogTimeoutChange: (String) -> Unit,
+    onFreezeWatchdogRecoveryGroupIdChange: (String) -> Unit,
     onFreezeWatchdogPauseOnFreezeChange: (Boolean) -> Unit,
     onStepConfirmEnabledChange: (Boolean) -> Unit,
     onStepConfirmMaxWaitChange: (String) -> Unit,
@@ -578,6 +695,7 @@ private fun EngineReliabilitySection(
     onSafetyGuardCounterNameChange: (String) -> Unit,
     onSafetyGuardMaxValueChange: (String) -> Unit,
     onSafetyGuardStopOnCapChange: (Boolean) -> Unit,
+    onManagePersistentCountersClick: () -> Unit,
     onMiniHudPinnedCounterNameChanged: (String) -> Unit,
 ) {
     SectionHeader(
@@ -599,6 +717,15 @@ private fun EngineReliabilitySection(
             onCheckedChange = { onAdaptiveFpsToggle() },
         )
 
+        HorizontalFieldDivider()
+
+        SwitchField(
+            title = stringResource(R.string.field_volume_key_toggle_title),
+            description = FieldDescription.Single(stringResource(R.string.field_volume_key_toggle_desc)),
+            checked = state.isVolumeKeyToggleEnabled,
+            onCheckedChange = { onVolumeKeyToggle() },
+        )
+
         ContentCard(
             modifier = Modifier.fillMaxWidth(),
             title = stringResource(R.string.title_humanizer_settings),
@@ -610,41 +737,62 @@ private fun EngineReliabilitySection(
                     checked = state.humanizer.enabled,
                     onCheckedChange = onHumanizerEnabledChange,
                 )
-                Text(
-                    text = stringResource(R.string.field_humanizer_randomize_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (state.humanizer.enabled) {
-                    HorizontalFieldDivider()
-                    EngineIntField(
-                        value = state.humanizer.positionOffsetPx,
-                        min = HUMANIZER_POS_OFFSET_MIN,
-                        max = HUMANIZER_POS_OFFSET_MAX,
-                        label = stringResource(R.string.label_humanizer_position_offset),
-                        onValueChange = onHumanizerPositionOffsetChange,
-                    )
-                    EngineIntField(
-                        value = state.humanizer.durationJitterPercent,
-                        min = HUMANIZER_DURATION_JITTER_MIN,
-                        max = HUMANIZER_DURATION_JITTER_MAX,
-                        label = stringResource(R.string.label_humanizer_duration_jitter),
-                        onValueChange = onHumanizerDurationJitterChange,
-                    )
-                    EngineIntField(
-                        value = state.humanizer.pauseJitterPercent,
-                        min = HUMANIZER_PAUSE_JITTER_MIN,
-                        max = HUMANIZER_PAUSE_JITTER_MAX,
-                        label = stringResource(R.string.label_humanizer_pause_jitter),
-                        onValueChange = onHumanizerPauseJitterChange,
-                    )
-                    HorizontalFieldDivider()
-                    SwitchField(
-                        title = stringResource(R.string.field_humanizer_bezier_title),
-                        description = FieldDescription.Single(stringResource(R.string.field_humanizer_bezier_desc)),
-                        checked = state.humanizer.bezierEnabled,
-                        onCheckedChange = onHumanizerBezierEnabledChange,
-                    )
+                AnimatedVisibility(visible = state.humanizer.enabled) {
+                    val activePreset = HumanizerPreset.fromProfile(state.humanizer)
+                    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+                        Text(
+                            text = stringResource(R.string.field_humanizer_randomize_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        HorizontalFieldDivider()
+                        Text(
+                            text = stringResource(R.string.label_humanizer_presets),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                            verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xs),
+                        ) {
+                            HumanizerPreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = activePreset == preset,
+                                    onClick = { onHumanizerPresetSelected(preset) },
+                                    label = { Text(text = stringResource(preset.labelRes())) },
+                                )
+                            }
+                        }
+                        EngineIntField(
+                            value = state.humanizer.positionOffsetPx,
+                            min = HUMANIZER_POS_OFFSET_MIN,
+                            max = HUMANIZER_POS_OFFSET_MAX,
+                            label = stringResource(R.string.label_humanizer_position_offset),
+                            onValueChange = onHumanizerPositionOffsetChange,
+                        )
+                        EngineIntField(
+                            value = state.humanizer.durationJitterPercent,
+                            min = HUMANIZER_DURATION_JITTER_MIN,
+                            max = HUMANIZER_DURATION_JITTER_MAX,
+                            label = stringResource(R.string.label_humanizer_duration_jitter),
+                            onValueChange = onHumanizerDurationJitterChange,
+                        )
+                        EngineIntField(
+                            value = state.humanizer.pauseJitterPercent,
+                            min = HUMANIZER_PAUSE_JITTER_MIN,
+                            max = HUMANIZER_PAUSE_JITTER_MAX,
+                            label = stringResource(R.string.label_humanizer_pause_jitter),
+                            onValueChange = onHumanizerPauseJitterChange,
+                        )
+                        HorizontalFieldDivider()
+                        SwitchField(
+                            title = stringResource(R.string.field_humanizer_bezier_title),
+                            description = FieldDescription.Single(stringResource(R.string.field_humanizer_bezier_desc)),
+                            checked = state.humanizer.bezierEnabled,
+                            onCheckedChange = onHumanizerBezierEnabledChange,
+                        )
+                    }
                 }
             }
         }
@@ -663,15 +811,17 @@ private fun EngineReliabilitySection(
                     checked = state.touchGracePause.enabled,
                     onCheckedChange = onTouchGracePauseEnabledChange,
                 )
-                if (state.touchGracePause.enabled) {
-                    HorizontalFieldDivider()
-                    EngineLongField(
-                        value = state.touchGracePause.pauseDurationMs,
-                        min = TOUCH_GRACE_PAUSE_MIN_MS,
-                        max = TOUCH_GRACE_PAUSE_MAX_MS,
-                        label = stringResource(R.string.label_touch_grace_pause_duration),
-                        onValueChange = onTouchGracePauseDurationChange,
-                    )
+                AnimatedVisibility(visible = state.touchGracePause.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+                        HorizontalFieldDivider()
+                        EngineLongField(
+                            value = state.touchGracePause.pauseDurationMs,
+                            min = TOUCH_GRACE_PAUSE_MIN_MS,
+                            max = TOUCH_GRACE_PAUSE_MAX_MS,
+                            label = stringResource(R.string.label_touch_grace_pause_duration),
+                            onValueChange = onTouchGracePauseDurationChange,
+                        )
+                    }
                 }
             }
         }
@@ -690,24 +840,35 @@ private fun EngineReliabilitySection(
                     checked = state.freezeWatchdog.enabled,
                     onCheckedChange = onFreezeWatchdogEnabledChange,
                 )
-                if (state.freezeWatchdog.enabled) {
-                    HorizontalFieldDivider()
-                    EngineIntField(
-                        value = state.freezeWatchdog.timeoutSeconds,
-                        min = FREEZE_WATCHDOG_TIMEOUT_MIN_SEC,
-                        max = FREEZE_WATCHDOG_TIMEOUT_MAX_SEC,
-                        label = stringResource(R.string.label_freeze_watchdog_timeout),
-                        onValueChange = onFreezeWatchdogTimeoutChange,
-                    )
-                    HorizontalFieldDivider()
-                    SwitchField(
-                        title = stringResource(R.string.field_freeze_watchdog_pause_on_freeze_title),
-                        description = FieldDescription.Single(
-                            stringResource(R.string.field_freeze_watchdog_pause_on_freeze_desc)
-                        ),
-                        checked = state.freezeWatchdog.pauseOnFreeze,
-                        onCheckedChange = onFreezeWatchdogPauseOnFreezeChange,
-                    )
+                AnimatedVisibility(visible = state.freezeWatchdog.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+                        HorizontalFieldDivider()
+                        EngineIntField(
+                            value = state.freezeWatchdog.timeoutSeconds,
+                            min = FREEZE_WATCHDOG_TIMEOUT_MIN_SEC,
+                            max = FREEZE_WATCHDOG_TIMEOUT_MAX_SEC,
+                            label = stringResource(R.string.label_freeze_watchdog_timeout),
+                            onValueChange = onFreezeWatchdogTimeoutChange,
+                        )
+                        EngineLongField(
+                            value = state.freezeWatchdog.recoveryGroupId.coerceAtLeast(0L),
+                            min = FREEZE_WATCHDOG_RECOVERY_GROUP_UI_MIN,
+                            max = FREEZE_WATCHDOG_RECOVERY_GROUP_MAX,
+                            label = stringResource(R.string.label_freeze_watchdog_recovery_group_id),
+                            helperText = stringResource(R.string.helper_freeze_watchdog_recovery_group_id),
+                            maxLength = MAX_RECOVERY_GROUP_ID_LENGTH,
+                            onValueChange = onFreezeWatchdogRecoveryGroupIdChange,
+                        )
+                        HorizontalFieldDivider()
+                        SwitchField(
+                            title = stringResource(R.string.field_freeze_watchdog_pause_on_freeze_title),
+                            description = FieldDescription.Single(
+                                stringResource(R.string.field_freeze_watchdog_pause_on_freeze_desc)
+                            ),
+                            checked = state.freezeWatchdog.pauseOnFreeze,
+                            onCheckedChange = onFreezeWatchdogPauseOnFreezeChange,
+                        )
+                    }
                 }
             }
         }
@@ -726,15 +887,17 @@ private fun EngineReliabilitySection(
                     checked = state.stepConfirm.enabled,
                     onCheckedChange = onStepConfirmEnabledChange,
                 )
-                if (state.stepConfirm.enabled) {
-                    HorizontalFieldDivider()
-                    EngineLongField(
-                        value = state.stepConfirm.maxWaitMs,
-                        min = STEP_CONFIRM_MAX_WAIT_MIN_MS,
-                        max = STEP_CONFIRM_MAX_WAIT_MAX_MS,
-                        label = stringResource(R.string.label_step_confirm_max_wait),
-                        onValueChange = onStepConfirmMaxWaitChange,
-                    )
+                AnimatedVisibility(visible = state.stepConfirm.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+                        HorizontalFieldDivider()
+                        EngineLongField(
+                            value = state.stepConfirm.maxWaitMs,
+                            min = STEP_CONFIRM_MAX_WAIT_MIN_MS,
+                            max = STEP_CONFIRM_MAX_WAIT_MAX_MS,
+                            label = stringResource(R.string.label_step_confirm_max_wait),
+                            onValueChange = onStepConfirmMaxWaitChange,
+                        )
+                    }
                 }
             }
         }
@@ -753,30 +916,38 @@ private fun EngineReliabilitySection(
                     checked = state.safetyGuard.enabled,
                     onCheckedChange = onSafetyGuardEnabledChange,
                 )
-                if (state.safetyGuard.enabled) {
-                    HorizontalFieldDivider()
-                    TextInputField(
-                        value = state.safetyGuard.watchedCounterName,
-                        onValueChange = onSafetyGuardCounterNameChange,
-                        label = stringResource(R.string.label_safety_guard_counter_name),
-                        helperText = stringResource(R.string.helper_safety_guard_counter_name),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    )
-                    EngineDecimalField(
-                        value = state.safetyGuard.maxCounterValue,
-                        label = stringResource(R.string.label_safety_guard_max_value),
-                        onValueChange = onSafetyGuardMaxValueChange,
-                    )
-                    HorizontalFieldDivider()
-                    SwitchField(
-                        title = stringResource(R.string.field_safety_guard_stop_on_cap_title),
-                        description = FieldDescription.Single(
-                            stringResource(R.string.field_safety_guard_stop_on_cap_desc)
-                        ),
-                        checked = state.safetyGuard.stopOnCap,
-                        onCheckedChange = onSafetyGuardStopOnCapChange,
-                    )
+                AnimatedVisibility(visible = state.safetyGuard.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s)) {
+                        HorizontalFieldDivider()
+                        TextInputField(
+                            value = state.safetyGuard.watchedCounterName,
+                            onValueChange = onSafetyGuardCounterNameChange,
+                            label = stringResource(R.string.label_safety_guard_counter_name),
+                            helperText = stringResource(R.string.helper_safety_guard_counter_name),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        )
+                        EngineDecimalField(
+                            value = state.safetyGuard.maxCounterValue,
+                            label = stringResource(R.string.label_safety_guard_max_value),
+                            onValueChange = onSafetyGuardMaxValueChange,
+                        )
+                        HorizontalFieldDivider()
+                        SwitchField(
+                            title = stringResource(R.string.field_safety_guard_stop_on_cap_title),
+                            description = FieldDescription.Single(
+                                stringResource(R.string.field_safety_guard_stop_on_cap_desc)
+                            ),
+                            checked = state.safetyGuard.stopOnCap,
+                            onCheckedChange = onSafetyGuardStopOnCapChange,
+                        )
+                    }
                 }
+                HorizontalFieldDivider()
+                OutlinedLoadableButton(
+                    text = stringResource(R.string.button_manage_persistent_counters),
+                    onClick = onManagePersistentCountersClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -794,6 +965,14 @@ private fun EngineReliabilitySection(
             )
         }
     }
+}
+
+@StringRes
+private fun HumanizerPreset.labelRes(): Int = when (this) {
+    HumanizerPreset.SUBTLE -> R.string.humanizer_preset_subtle
+    HumanizerPreset.BALANCED -> R.string.humanizer_preset_balanced
+    HumanizerPreset.AGGRESSIVE -> R.string.humanizer_preset_aggressive
+    HumanizerPreset.CUSTOM -> R.string.humanizer_preset_custom
 }
 
 @Composable
@@ -831,6 +1010,8 @@ private fun EngineLongField(
     max: Long,
     label: String,
     onValueChange: (String) -> Unit,
+    helperText: String? = null,
+    maxLength: Int = MAX_INT_INPUT_LENGTH,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val state = rememberSyncedTextFieldState(value.toString(), onValueChange, interactionSource)
@@ -842,12 +1023,12 @@ private fun EngineLongField(
         label = label,
         isError = isError,
         errorText = stringResource(R.string.error_range_long, min, max),
-        helperText = stringResource(R.string.helper_range_long, min, max),
+        helperText = helperText ?: stringResource(R.string.helper_range_long, min, max),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Number,
             imeAction = ImeAction.Done,
         ),
-        inputTransformation = InputTransformation.maxLengthReject(MAX_INT_INPUT_LENGTH),
+        inputTransformation = InputTransformation.maxLengthReject(maxLength),
         interactionSource = interactionSource,
     )
 }
@@ -885,13 +1066,15 @@ private fun formatCounterValue(value: Double): String {
 }
 
 private const val MAX_INT_INPUT_LENGTH = 6
+private const val MAX_RECOVERY_GROUP_ID_LENGTH = 9
 private const val MAX_DECIMAL_INPUT_LENGTH = 18
 
 private fun AutoAccessibilityFeedback.resolveMessage(context: Context): String {
     if (formatArgs.isEmpty()) return context.getString(messageRes)
-    val resolvedArgs = formatArgs.map { arg ->
+    val resolvedArgs = formatArgs.map<FeedbackArg, Any> { arg ->
         when (arg) {
             is FeedbackArg.Text -> arg.value
+            is FeedbackArg.Number -> arg.value
             is FeedbackArg.Res -> context.getString(arg.resId)
         }
     }.toTypedArray()
@@ -900,15 +1083,32 @@ private fun AutoAccessibilityFeedback.resolveMessage(context: Context): String {
 
 @Composable
 private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
-    val (containerColor, contentColor) = when (feedback.tone) {
-        FeedbackTone.SUCCESS -> MaterialTheme.colorScheme.primaryContainer to KlickrTheme.colors.success
-        FeedbackTone.INFO -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-        FeedbackTone.WARNING -> KlickrTheme.colors.warningContainer to KlickrTheme.colors.warning
-        FeedbackTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    val (containerColor, contentColor, border) = when (feedback.tone) {
+        FeedbackTone.SUCCESS -> Triple(
+            KlickrTheme.colors.success.copy(alpha = 0.14f),
+            MaterialTheme.colorScheme.onSurface,
+            BorderStroke(1.dp, KlickrTheme.colors.success.copy(alpha = 0.4f)),
+        )
+        FeedbackTone.INFO -> Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            null,
+        )
+        FeedbackTone.WARNING -> Triple(
+            KlickrTheme.colors.warningContainer,
+            KlickrTheme.colors.warning,
+            BorderStroke(1.dp, KlickrTheme.colors.warning.copy(alpha = 0.4f)),
+        )
+        FeedbackTone.ERROR -> Triple(
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+            null,
+        )
     }
-    val resolvedArgs = feedback.formatArgs.map { arg ->
+    val resolvedArgs = feedback.formatArgs.map<FeedbackArg, Any> { arg ->
         when (arg) {
             is FeedbackArg.Text -> arg.value
+            is FeedbackArg.Number -> arg.value
             is FeedbackArg.Res -> stringResource(arg.resId)
         }
     }.toTypedArray()
@@ -920,6 +1120,7 @@ private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
+        border = border,
         colors = CardDefaults.cardColors(
             containerColor = containerColor,
             contentColor = contentColor,
@@ -1499,6 +1700,11 @@ private val ContentMaxWidth = 800.dp
 private const val PAIRING_CODE_MAX_LENGTH = 6
 private const val LANGUAGE_TAG_AR = "ar"
 private const val LANGUAGE_TAG_EN = "en"
+private val SETTINGS_IMPORT_MIME_TYPES = arrayOf(
+    "application/json",
+    "text/plain",
+    "application/octet-stream",
+)
 
 @ScreenPreviews
 @Composable

@@ -18,6 +18,7 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import androidx.annotation.StringRes
 
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.AndroidUserInfo
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
@@ -44,6 +45,10 @@ data class SettingsUiState(
     val autoAccessibility: AutoAccessibilityUiState = AutoAccessibilityUiState(),
     /** State of the Engine & Reliability section. */
     val engineReliability: EngineReliabilityUiState = EngineReliabilityUiState(),
+    /** State of the Multi-User Shizuku Sync card. */
+    val multiUser: MultiUserSyncUiState = MultiUserSyncUiState(),
+    /** State of the Persistent Counters editor dialog. */
+    val persistentCounters: PersistentCountersUiState = PersistentCountersUiState(),
 ) {
 
     data class Switch(
@@ -72,6 +77,7 @@ data class AutoAccessibilityUiState(
 /** State of the Engine & Reliability settings section. */
 data class EngineReliabilityUiState(
     val isAdaptiveFpsEnabled: Boolean = true,
+    val isVolumeKeyToggleEnabled: Boolean = false,
     val humanizer: HumanizerProfile = HumanizerProfile(),
     val touchGracePause: TouchGracePauseSettings = TouchGracePauseSettings(),
     val freezeWatchdog: FreezeWatchdogSettings = FreezeWatchdogSettings(),
@@ -79,6 +85,44 @@ data class EngineReliabilityUiState(
     val safetyGuard: SafetyGuardSettings = SafetyGuardSettings(),
     val miniHudPinnedCounterName: String = "",
 )
+
+/** Minimal smart scenario entry displayed in the Persistent Counters dialog. */
+data class ScenarioOption(
+    val id: Long,
+    val name: String,
+)
+
+/** State of the Persistent Counters editor dialog. */
+data class PersistentCountersUiState(
+    val smartScenarios: List<ScenarioOption> = emptyList(),
+    val selectedScenarioId: Long? = null,
+    val counterNames: Set<String> = emptySet(),
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
+)
+
+enum class MultiUserActionType {
+    INSTALL_AND_GRANT,
+    SYNC_SETTINGS,
+    SYNC_SCENARIOS,
+}
+
+data class ActiveMultiUserAction(
+    val targetUserId: Int,
+    val type: MultiUserActionType,
+)
+
+/** State of the Multi-User Shizuku Sync card. */
+data class MultiUserSyncUiState(
+    val users: List<AndroidUserInfo> = emptyList(),
+    val hasLoadedUsers: Boolean = false,
+    val isLoadingUsers: Boolean = false,
+    val activeAction: ActiveMultiUserAction? = null,
+    val isImportingSettings: Boolean = false,
+) {
+    val isBusy: Boolean
+        get() = isLoadingUsers || activeAction != null || isImportingSettings
+}
 
 data class AdbGrantCommand(
     val type: GrantCommandType,
@@ -89,6 +133,7 @@ data class AdbGrantCommand(
 
 sealed interface FeedbackArg {
     data class Text(val value: String) : FeedbackArg
+    data class Number(val value: Int) : FeedbackArg
     data class Res(@param:StringRes val resId: Int) : FeedbackArg
 }
 

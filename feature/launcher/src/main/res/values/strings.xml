@@ -288,4 +288,50 @@
     <string name="content_desc_expand_section" translatable="false">Expand</string>
     <string name="content_desc_collapse_section" translatable="false">Collapse</string>
 
+    <!-- Power Automation & Multi-User Sync (S6.4-S6.5) -->
+    <string name="label_adb_cmd_project_media" translatable="false">Allow PROJECT_MEDIA</string>
+    <string name="field_volume_key_toggle_title" translatable="false">Volume-Down quick toggle</string>
+    <string name="field_volume_key_toggle_desc" translatable="false">Pause or resume the running scenario with the Volume Down button.</string>
+    <string name="label_humanizer_presets" translatable="false">Preset</string>
+    <string name="humanizer_preset_subtle" translatable="false">Subtle</string>
+    <string name="humanizer_preset_balanced" translatable="false">Balanced</string>
+    <string name="humanizer_preset_aggressive" translatable="false">Aggressive</string>
+    <string name="humanizer_preset_custom" translatable="false">Custom</string>
+    <string name="label_freeze_watchdog_recovery_group_id" translatable="false">Recovery group ID</string>
+    <string name="helper_freeze_watchdog_recovery_group_id" translatable="false">Group ID to switch to on freeze (0 = none).</string>
+    <string name="button_manage_persistent_counters" translatable="false">Manage Persistent Counters</string>
+    <string name="dialog_title_persistent_counters" translatable="false">Persistent Counters</string>
+    <string name="label_persistent_counters_scenario" translatable="false">Smart scenario</string>
+    <string name="label_persistent_counters_names" translatable="false">Counter names (comma-separated)</string>
+    <string name="placeholder_persistent_counters_names" translatable="false">e.g. Coins, Wins</string>
+    <string name="helper_persistent_counters_names" translatable="false">Separate names with commas. Leave blank to clear.</string>
+    <string name="message_persistent_counters_no_scenarios" translatable="false">No smart scenarios available yet.</string>
+    <string name="feedback_persistent_counters_saved" translatable="false">Persistent counters saved for \"%1$s\".</string>
+    <string name="title_multi_user_sync" translatable="false">Multi-User Sync</string>
+    <string name="desc_multi_user_sync_collapsed" translatable="false">Install Klick\'r, grant privileges, and sync files to secondary spaces via Shizuku.</string>
+    <string name="desc_multi_user_sync_shizuku_required" translatable="false">Shizuku must be running and granted to list, install, or sync to secondary spaces.</string>
+    <string name="button_multi_user_refresh" translatable="false">Refresh Users</string>
+    <string name="message_multi_user_empty" translatable="false">No secondary spaces found.</string>
+    <string name="label_multi_user_name_fallback" translatable="false">User %1$d</string>
+    <string name="label_multi_user_status_running" translatable="false">Running</string>
+    <string name="label_multi_user_status_stopped" translatable="false">Stopped — unlock space first</string>
+    <string name="button_multi_user_install_grant" translatable="false">Install &amp; Grant</string>
+    <string name="button_multi_user_sync_settings" translatable="false">Sync Settings</string>
+    <string name="button_multi_user_sync_scenarios" translatable="false">Sync Scenarios</string>
+    <string name="button_multi_user_import_settings" translatable="false">Import klickr_settings.json</string>
+    <string name="helper_multi_user_import" translatable="false">Import klickr_scenarios.zip from Backup. Target spaces must be unlocked once before syncing files.</string>
+    <string name="feedback_multi_user_shizuku_not_ready" translatable="false">Shizuku is not ready. Start Shizuku and grant permission first.</string>
+    <string name="feedback_multi_user_users_loaded" translatable="false">Loaded %1$d secondary space(s).</string>
+    <string name="feedback_multi_user_user_stopped" translatable="false">User %1$d is stopped. Unlock that space once before syncing.</string>
+    <string name="feedback_multi_user_action_succeeded" translatable="false">Done: %1$s</string>
+    <string name="feedback_multi_user_install_succeeded" translatable="false">Installed and granted privileges for user %1$d.</string>
+    <string name="feedback_multi_user_action_failed" translatable="false">Multi-user action failed: %1$s</string>
+    <string name="feedback_multi_user_no_scenarios" translatable="false">No scenarios to sync yet.</string>
+    <string name="feedback_multi_user_sync_file_failed" translatable="false">Could not write sync file %1$s.</string>
+    <string name="feedback_multi_user_settings_synced" translatable="false">Synced %1$s to user %2$d.</string>
+    <string name="feedback_multi_user_scenarios_synced" translatable="false">Synced %1$d scenario(s) to user %2$d.</string>
+    <string name="feedback_multi_user_settings_imported" translatable="false">Settings imported from klickr_settings.json.</string>
+    <string name="feedback_multi_user_settings_import_failed" translatable="false">Could not import settings JSON: %1$s</string>
+    <string name="feedback_multi_user_picker_unavailable" translatable="false">No file picker app available to open JSON files.</string>
+
 </resources>

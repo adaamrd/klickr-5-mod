@@ -18,16 +18,26 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Point
+import android.net.Uri
 
 import androidx.activity.ComponentActivity
 
+import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.AndroidUserInfo
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.MultiUserActionResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuMultiUserManager
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.backup.BackupRepository
+import com.buzbuz.smartautoclicker.core.common.backup.model.BackupError
+import com.buzbuz.smartautoclicker.core.common.backup.model.BackupFileInfo
+import com.buzbuz.smartautoclicker.core.common.backup.model.ExportProgress
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.HYPEROS_SECURITY_GUIDANCE
@@ -36,8 +46,15 @@ import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProDiagnostics
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProPurchase
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
+import com.buzbuz.smartautoclicker.core.display.config.DisplayConfig
+import com.buzbuz.smartautoclicker.core.display.config.DisplayConfigManager
+import com.buzbuz.smartautoclicker.core.domain.SmartRepository
+import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
+import com.buzbuz.smartautoclicker.core.dumb.domain.IDumbRepository
+import com.buzbuz.smartautoclicker.core.dumb.domain.model.DumbScenario
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerPreset
 import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
@@ -61,6 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -90,12 +108,15 @@ class SettingsViewModelTest {
     private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
     private val autoGrantWirelessBackupEnabledFlow = MutableStateFlow(false)
     private val adaptiveFpsEnabledFlow = MutableStateFlow(true)
+    private val volumeKeyToggleEnabledFlow = MutableStateFlow(false)
     private val humanizerProfileFlow = MutableStateFlow(HumanizerProfile())
     private val touchGracePauseSettingsFlow = MutableStateFlow(TouchGracePauseSettings())
     private val freezeWatchdogSettingsFlow = MutableStateFlow(FreezeWatchdogSettings())
     private val stepConfirmSettingsFlow = MutableStateFlow(StepConfirmSettings())
     private val safetyGuardSettingsFlow = MutableStateFlow(SafetyGuardSettings())
     private val miniHudPinnedCounterNameFlow = MutableStateFlow("")
+    private val smartScenariosFlow = MutableStateFlow<List<Scenario>>(emptyList())
+    private val dumbScenariosFlow = MutableStateFlow<List<DumbScenario>>(emptyList())
     private val shizukuStatusFlow = MutableStateFlow(ShizukuStatus.NOT_INSTALLED)
     private val wirelessStateFlow = MutableStateFlow<WirelessPairingState>(WirelessPairingState.Idle)
     private val privacySettingRequiredFlow = MutableStateFlow(false)
@@ -110,6 +131,12 @@ class SettingsViewModelTest {
     private val mockShizukuGranter: ShizukuPrivilegeGranter = mockk(relaxed = true)
     private val mockWirelessGranter: WirelessAdbPrivilegeGranter = mockk(relaxed = true)
     private val mockAppVersionProvider: AppVersionProvider = mockk()
+    private val mockShizukuMultiUserManager: ShizukuMultiUserManager = mockk(relaxed = true)
+    private val mockBackupRepository: BackupRepository = mockk(relaxed = true)
+    private val mockSmartRepository: SmartRepository = mockk(relaxed = true)
+    private val mockDumbRepository: IDumbRepository = mockk(relaxed = true)
+    private val mockDisplayConfigManager: DisplayConfigManager = mockk(relaxed = true)
+    private val mockSyncFileWriter: SyncFileWriter = mockk(relaxed = true)
 
     private lateinit var viewModel: SettingsViewModel
 
@@ -134,12 +161,25 @@ class SettingsViewModelTest {
             autoGrantWirelessBackupEnabledFlow.value
         }
         every { mockSettingsRepository.isAdaptiveFpsEnabledFlow } returns adaptiveFpsEnabledFlow
+        every { mockSettingsRepository.isVolumeKeyToggleEnabledFlow } returns volumeKeyToggleEnabledFlow
+        every { mockSettingsRepository.isVolumeKeyToggleEnabled() } answers { volumeKeyToggleEnabledFlow.value }
         every { mockSettingsRepository.humanizerProfileFlow } returns humanizerProfileFlow
         every { mockSettingsRepository.touchGracePauseSettingsFlow } returns touchGracePauseSettingsFlow
         every { mockSettingsRepository.freezeWatchdogSettingsFlow } returns freezeWatchdogSettingsFlow
         every { mockSettingsRepository.stepConfirmSettingsFlow } returns stepConfirmSettingsFlow
         every { mockSettingsRepository.safetyGuardSettingsFlow } returns safetyGuardSettingsFlow
         every { mockSettingsRepository.miniHudPinnedCounterNameFlow } returns miniHudPinnedCounterNameFlow
+        coEvery { mockSettingsRepository.getPersistentCounterNames(any()) } returns emptySet()
+        coEvery { mockSettingsRepository.exportSettingsJson() } returns "{\"formatVersion\":1}"
+        coEvery { mockSettingsRepository.importSettingsJson(any()) } returns Result.success(Unit)
+        every { mockSmartRepository.scenarios } returns smartScenariosFlow
+        every { mockDumbRepository.dumbScenarios } returns dumbScenariosFlow
+        every { mockDisplayConfigManager.displayConfig } returns DisplayConfig(
+            sizePx = mockk<Point>(relaxed = true),
+            orientation = 0,
+            safeInsetTopPx = 0,
+            roundedCorners = emptyMap(),
+        )
         every { mockShizukuGranter.status } returns shizukuStatusFlow
         every { mockShizukuGranter.refreshStatus() } answers { shizukuStatusFlow.value }
         every { mockWirelessGranter.state } returns wirelessStateFlow
@@ -455,6 +495,7 @@ class SettingsViewModelTest {
                 "pm grant $PACKAGE_NAME android.permission.WRITE_SECURE_SETTINGS",
                 "appops set $PACKAGE_NAME ACCESS_RESTRICTED_SETTINGS allow",
                 "appops set $PACKAGE_NAME RUN_ANY_IN_BACKGROUND allow",
+                "appops set $PACKAGE_NAME PROJECT_MEDIA allow",
             ),
             commands,
         )
@@ -773,6 +814,7 @@ class SettingsViewModelTest {
         assertEquals(false, initialByType[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
         assertNull(initialByType[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
         assertNull(initialByType[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+        assertNull(initialByType[GrantCommandType.PROJECT_MEDIA]?.isVerifiedGranted)
 
         every { mockAutoAccessibilityEnabler.hasWriteSecureSettingsPermission() } returns true
         viewModel.refreshPermissions()
@@ -781,6 +823,7 @@ class SettingsViewModelTest {
         assertEquals(true, afterSecureGranted[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
         assertNull(afterSecureGranted[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
         assertNull(afterSecureGranted[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+        assertNull(afterSecureGranted[GrantCommandType.PROJECT_MEDIA]?.isVerifiedGranted)
 
         shizukuStatusFlow.value = ShizukuStatus.READY
         coEvery {
@@ -792,14 +835,39 @@ class SettingsViewModelTest {
         val afterSingleAppOp = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
         assertEquals(true, afterSingleAppOp[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
         assertNull(afterSingleAppOp[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+        assertNull(afterSingleAppOp[GrantCommandType.PROJECT_MEDIA]?.isVerifiedGranted)
 
+        // Shizuku batch grant treats PROJECT_MEDIA as optional/best-effort -> stays unverified!
         coEvery { mockShizukuGranter.grantPrivileges() } returns PrivilegeGrantResult.Success()
         viewModel.grantViaShizuku()
 
-        val afterFullGrant = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
-        assertEquals(true, afterFullGrant[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
-        assertEquals(true, afterFullGrant[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
-        assertEquals(true, afterFullGrant[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+        val afterShizukuBatchGrant = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(true, afterShizukuBatchGrant[GrantCommandType.WRITE_SECURE_SETTINGS]?.isVerifiedGranted)
+        assertEquals(true, afterShizukuBatchGrant[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
+        assertEquals(true, afterShizukuBatchGrant[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+        assertNull(afterShizukuBatchGrant[GrantCommandType.PROJECT_MEDIA]?.isVerifiedGranted)
+
+        // Single grant for PROJECT_MEDIA verifies PROJECT_MEDIA honestly.
+        coEvery {
+            mockShizukuGranter.grantSinglePrivilege(GrantCommandType.PROJECT_MEDIA)
+        } returns PrivilegeGrantResult.Success()
+        viewModel.onAdbGrantCommandClicked(GrantCommandType.PROJECT_MEDIA) {}
+
+        val afterSingleProjectMedia = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(true, afterSingleProjectMedia[GrantCommandType.PROJECT_MEDIA]?.isVerifiedGranted)
+    }
+
+    @Test
+    fun `wireless ADB grant verifies all four commands including PROJECT_MEDIA`() = runTest {
+        coEvery { mockWirelessGranter.grantWithPairedConnection() } returns PrivilegeGrantResult.Success()
+        collectUiState()
+
+        viewModel.grantWirelessAlreadyPaired()
+
+        val byType = requireUiState().autoAccessibility.adbCommands.associateBy { it.type }
+        assertEquals(true, byType[GrantCommandType.ACCESS_RESTRICTED_SETTINGS]?.isVerifiedGranted)
+        assertEquals(true, byType[GrantCommandType.RUN_ANY_IN_BACKGROUND]?.isVerifiedGranted)
+        assertEquals(true, byType[GrantCommandType.PROJECT_MEDIA]?.isVerifiedGranted)
     }
 
     @Test
@@ -1191,6 +1259,349 @@ class SettingsViewModelTest {
         verify(exactly = 1) { mockSettingsRepository.setMiniHudPinnedCounterName("") }
     }
 
+    @Test
+    fun `toggleVolumeKeyToggle delegates and uiState reflects isVolumeKeyToggleEnabledFlow`() = runTest {
+        collectUiState()
+        assertFalse(requireUiState().engineReliability.isVolumeKeyToggleEnabled)
+
+        viewModel.toggleVolumeKeyToggle()
+        verify(exactly = 1) { mockSettingsRepository.toggleVolumeKeyToggle() }
+
+        volumeKeyToggleEnabledFlow.value = true
+        assertTrue(requireUiState().engineReliability.isVolumeKeyToggleEnabled)
+    }
+
+    @Test
+    fun `setHumanizerPreset applies built-in presets and ignores CUSTOM`() {
+        val base = HumanizerProfile(enabled = true, bezierCurvatureRatio = 0.25f)
+        humanizerProfileFlow.value = base
+
+        viewModel.setHumanizerPreset(HumanizerPreset.CUSTOM)
+        verify(exactly = 0) { mockSettingsRepository.setHumanizerProfile(any()) }
+
+        viewModel.setHumanizerPreset(HumanizerPreset.SUBTLE)
+        verify(exactly = 1) { mockSettingsRepository.setHumanizerProfile(HumanizerPreset.SUBTLE.applyTo(base)) }
+
+        viewModel.setHumanizerPreset(HumanizerPreset.BALANCED)
+        verify(exactly = 1) { mockSettingsRepository.setHumanizerProfile(HumanizerPreset.BALANCED.applyTo(base)) }
+
+        viewModel.setHumanizerPreset(HumanizerPreset.AGGRESSIVE)
+        verify(exactly = 1) { mockSettingsRepository.setHumanizerProfile(HumanizerPreset.AGGRESSIVE.applyTo(base)) }
+    }
+
+    @Test
+    fun `setFreezeWatchdogRecoveryGroupId maps 0 to -1L sentinel clamps max and ignores invalid inputs`() {
+        freezeWatchdogSettingsFlow.value = FreezeWatchdogSettings(enabled = true, timeoutSeconds = 45, recoveryGroupId = 12L)
+
+        viewModel.setFreezeWatchdogRecoveryGroupId("")
+        viewModel.setFreezeWatchdogRecoveryGroupId("abc")
+        verify(exactly = 0) { mockSettingsRepository.setFreezeWatchdogSettings(any()) }
+
+        viewModel.setFreezeWatchdogRecoveryGroupId("0")
+        verify(exactly = 1) {
+            mockSettingsRepository.setFreezeWatchdogSettings(
+                FreezeWatchdogSettings(enabled = true, timeoutSeconds = 45, recoveryGroupId = -1L)
+            )
+        }
+
+        viewModel.setFreezeWatchdogRecoveryGroupId("77")
+        verify(exactly = 1) {
+            mockSettingsRepository.setFreezeWatchdogSettings(
+                FreezeWatchdogSettings(enabled = true, timeoutSeconds = 45, recoveryGroupId = 77L)
+            )
+        }
+
+        viewModel.setFreezeWatchdogRecoveryGroupId("99999999999")
+        verify(exactly = 1) {
+            mockSettingsRepository.setFreezeWatchdogSettings(
+                FreezeWatchdogSettings(
+                    enabled = true,
+                    timeoutSeconds = 45,
+                    recoveryGroupId = FREEZE_WATCHDOG_RECOVERY_GROUP_MAX,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `persistent counters load per scenario and save trimmed deduplicated names`() = runTest {
+        smartScenariosFlow.value = listOf(
+            Scenario(id = Identifier(databaseId = 1L), name = "Match", detectionQuality = 1000),
+            Scenario(id = Identifier(databaseId = 2L), name = "Daily", detectionQuality = 1000),
+        )
+        coEvery { mockSettingsRepository.getPersistentCounterNames(1L) } returns setOf("Coins")
+        coEvery { mockSettingsRepository.getPersistentCounterNames(2L) } returns setOf("Wins", "Streak")
+        collectUiState()
+
+        viewModel.openPersistentCountersDialog()
+        assertEquals(1L, requireUiState().persistentCounters.selectedScenarioId)
+        assertEquals(setOf("Coins"), requireUiState().persistentCounters.counterNames)
+
+        viewModel.selectPersistentCounterScenario(2L)
+        assertEquals(2L, requireUiState().persistentCounters.selectedScenarioId)
+        assertEquals(setOf("Wins", "Streak"), requireUiState().persistentCounters.counterNames)
+
+        viewModel.savePersistentCounterNames(2L, "  Coins , Wins , , Coins , Draws  ")
+        coVerify(exactly = 1) {
+            mockSettingsRepository.setPersistentCounterNames(2L, setOf("Coins", "Wins", "Draws"))
+        }
+        assertEquals(setOf("Coins", "Wins", "Draws"), requireUiState().persistentCounters.counterNames)
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_persistent_counters_saved,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+    }
+
+    @Test
+    fun `refreshSecondaryUsers handles ready users ShizukuNotReady and failure`() = runTest {
+        val loadedUsers = listOf(
+            AndroidUserInfo(id = 10, name = "security space", flagsHex = "413", isRunning = true),
+            AndroidUserInfo(id = 11, name = "Island", flagsHex = "10b0", isRunning = false),
+        )
+        collectUiState()
+
+        // Not ready upfront
+        shizukuStatusFlow.value = ShizukuStatus.NOT_RUNNING
+        viewModel.refreshSecondaryUsers()
+        coVerify(exactly = 0) { mockShizukuMultiUserManager.listSecondaryUsers() }
+        assertEquals(
+            R.string.feedback_multi_user_shizuku_not_ready,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+
+        // Ready -> UsersLoaded
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        coEvery { mockShizukuMultiUserManager.listSecondaryUsers() } returns
+            MultiUserActionResult.UsersLoaded(loadedUsers)
+        viewModel.refreshSecondaryUsers()
+        assertEquals(loadedUsers, requireUiState().multiUser.users)
+        assertTrue(requireUiState().multiUser.hasLoadedUsers)
+        assertEquals(FeedbackTone.INFO, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(listOf(FeedbackArg.Number(2)), requireUiState().autoAccessibility.feedback?.formatArgs)
+
+        // Ready -> ShizukuNotReady from manager
+        coEvery { mockShizukuMultiUserManager.listSecondaryUsers() } returns MultiUserActionResult.ShizukuNotReady
+        viewModel.refreshSecondaryUsers()
+        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_shizuku_not_ready,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+
+        // Ready -> Failed
+        coEvery { mockShizukuMultiUserManager.listSecondaryUsers() } returns MultiUserActionResult.Failed("Boom")
+        viewModel.refreshSecondaryUsers()
+        assertEquals(FeedbackTone.ERROR, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_action_failed,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+    }
+
+    @Test
+    fun `installAndGrantForUser surfaces success ShizukuNotReady and failure`() = runTest {
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        collectUiState()
+
+        coEvery { mockShizukuMultiUserManager.installAndGrantForUser(10) } returns
+            MultiUserActionResult.Success("Installed (PROJECT_MEDIA skipped).")
+        viewModel.installAndGrantForUser(10)
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            listOf(FeedbackArg.Text("Installed (PROJECT_MEDIA skipped).")),
+            requireUiState().autoAccessibility.feedback?.formatArgs,
+        )
+
+        coEvery { mockShizukuMultiUserManager.installAndGrantForUser(10) } returns
+            MultiUserActionResult.Failed("Denied")
+        viewModel.installAndGrantForUser(10)
+        assertEquals(FeedbackTone.ERROR, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_action_failed,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+    }
+
+    @Test
+    fun `syncSettingsToUser guards stopped users writes JSON and copies to running user`() = runTest {
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        coEvery { mockShizukuMultiUserManager.listSecondaryUsers() } returns MultiUserActionResult.UsersLoaded(
+            listOf(
+                AndroidUserInfo(id = 10, name = "security space", flagsHex = "413", isRunning = true),
+                AndroidUserInfo(id = 11, name = "Island", flagsHex = "10b0", isRunning = false),
+            )
+        )
+        coEvery {
+            mockSyncFileWriter.writeTextFile(
+                SyncFileWriter.SYNC_SETTINGS_FILE_NAME,
+                SyncFileWriter.MIME_JSON,
+                "{\"formatVersion\":1}",
+            )
+        } returns Result.success(Unit)
+        coEvery {
+            mockShizukuMultiUserManager.copySyncFileToUser(SyncFileWriter.SYNC_SETTINGS_FILE_NAME, 10)
+        } returns MultiUserActionResult.Success()
+        collectUiState()
+        viewModel.refreshSecondaryUsers()
+
+        // Stopped user -> rejected early
+        viewModel.syncSettingsToUser(11)
+        coVerify(exactly = 0) { mockSyncFileWriter.writeTextFile(any(), any(), any()) }
+        coVerify(exactly = 0) { mockShizukuMultiUserManager.copySyncFileToUser(any(), 11) }
+        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_user_stopped,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+
+        // Running user -> exports, writes, and copies
+        viewModel.syncSettingsToUser(10)
+        coVerify(exactly = 1) {
+            mockSyncFileWriter.writeTextFile(
+                SyncFileWriter.SYNC_SETTINGS_FILE_NAME,
+                SyncFileWriter.MIME_JSON,
+                "{\"formatVersion\":1}",
+            )
+        }
+        coVerify(exactly = 1) {
+            mockShizukuMultiUserManager.copySyncFileToUser(SyncFileWriter.SYNC_SETTINGS_FILE_NAME, 10)
+        }
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_settings_synced,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+    }
+
+    @Test
+    fun `syncScenariosToUser handles empty scenarios success export error and stopped guard`() = runTest {
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        coEvery { mockShizukuMultiUserManager.listSecondaryUsers() } returns MultiUserActionResult.UsersLoaded(
+            listOf(
+                AndroidUserInfo(id = 10, name = "security space", flagsHex = "413", isRunning = true),
+                AndroidUserInfo(id = 11, name = "Island", flagsHex = "10b0", isRunning = false),
+            )
+        )
+        collectUiState()
+        viewModel.refreshSecondaryUsers()
+
+        // Stopped user guard
+        viewModel.syncScenariosToUser(11)
+        assertEquals(
+            R.string.feedback_multi_user_user_stopped,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+
+        // Empty scenarios guard
+        smartScenariosFlow.value = emptyList()
+        dumbScenariosFlow.value = emptyList()
+        viewModel.syncScenariosToUser(10)
+        coVerify(exactly = 0) { mockBackupRepository.exportScenarios(any(), any(), any(), any()) }
+        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_no_scenarios,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+
+        // Export error discards destination and does not copy
+        var discarded = false
+        var finalized = false
+        val fakeUri = mockk<Uri>(relaxed = true)
+        val destination = SyncDestination(
+            uri = fakeUri,
+            finalize = { finalized = true },
+            discard = { discarded = true },
+        )
+        smartScenariosFlow.value = listOf(
+            Scenario(id = Identifier(databaseId = 7L), name = "Farm", detectionQuality = 1000)
+        )
+        dumbScenariosFlow.value = listOf(
+            DumbScenario(
+                id = Identifier(databaseId = 9L),
+                name = "Tap",
+                repeatCount = 1,
+                isRepeatInfinite = false,
+                maxDurationMin = 5,
+                isDurationInfinite = false,
+                randomize = false,
+            )
+        )
+        coEvery {
+            mockSyncFileWriter.prepareDestination(SyncFileWriter.SYNC_SCENARIOS_FILE_NAME, SyncFileWriter.MIME_ZIP)
+        } returns Result.success(destination)
+        every {
+            mockBackupRepository.exportScenarios(fakeUri, listOf(9L), listOf(7L), any())
+        } returns flowOf(ExportProgress.Error(BackupError.WRITE_FAILED))
+
+        viewModel.syncScenariosToUser(10)
+        assertTrue(discarded)
+        assertFalse(finalized)
+        coVerify(exactly = 0) { mockShizukuMultiUserManager.copySyncFileToUser(any(), any()) }
+        assertEquals(FeedbackTone.ERROR, requireUiState().autoAccessibility.feedback?.tone)
+
+        // Export success finalizes and copies
+        discarded = false
+        finalized = false
+        every {
+            mockBackupRepository.exportScenarios(fakeUri, listOf(9L), listOf(7L), any())
+        } returns flowOf(
+            ExportProgress.Done(
+                file = BackupFileInfo(
+                    uri = fakeUri,
+                    name = "klickr_scenarios.zip",
+                    sizeBytes = 123L,
+                    createdAtMs = null,
+                    location = "Download/KlickrSync",
+                ),
+                scenarioCount = 2,
+            )
+        )
+        coEvery {
+            mockShizukuMultiUserManager.copySyncFileToUser(SyncFileWriter.SYNC_SCENARIOS_FILE_NAME, 10)
+        } returns MultiUserActionResult.Success()
+
+        viewModel.syncScenariosToUser(10)
+        assertTrue(finalized)
+        assertFalse(discarded)
+        coVerify(exactly = 1) {
+            mockShizukuMultiUserManager.copySyncFileToUser(SyncFileWriter.SYNC_SCENARIOS_FILE_NAME, 10)
+        }
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_scenarios_synced,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+        assertEquals(
+            listOf(FeedbackArg.Number(2), FeedbackArg.Number(10)),
+            requireUiState().autoAccessibility.feedback?.formatArgs,
+        )
+    }
+
+    @Test
+    fun `importSettingsJsonFromUri handles success and repository error`() = runTest {
+        val fakeUri = mockk<Uri>(relaxed = true)
+        collectUiState()
+
+        coEvery { mockSyncFileWriter.readUtf8FromUri(fakeUri) } returns Result.success("{\"formatVersion\":1}")
+        coEvery { mockSettingsRepository.importSettingsJson("{\"formatVersion\":1}") } returns Result.success(Unit)
+        viewModel.importSettingsJsonFromUri(fakeUri)
+        assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_settings_imported,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+
+        coEvery { mockSettingsRepository.importSettingsJson(any()) } returns
+            Result.failure(IllegalArgumentException("Unsupported format"))
+        viewModel.importSettingsJsonFromUri(fakeUri)
+        assertEquals(FeedbackTone.ERROR, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(
+            R.string.feedback_multi_user_settings_import_failed,
+            requireUiState().autoAccessibility.feedback?.messageRes,
+        )
+    }
+
     private fun createViewModel(): SettingsViewModel =
         SettingsViewModel(
             context = mockContext,
@@ -1202,6 +1613,12 @@ class SettingsViewModelTest {
             shizukuGranter = mockShizukuGranter,
             wirelessGranter = mockWirelessGranter,
             appVersionProvider = mockAppVersionProvider,
+            shizukuMultiUserManager = mockShizukuMultiUserManager,
+            backupRepository = mockBackupRepository,
+            smartRepository = mockSmartRepository,
+            dumbRepository = mockDumbRepository,
+            displayConfigManager = mockDisplayConfigManager,
+            syncFileWriter = mockSyncFileWriter,
         )
 
     private fun mockPermissionsStates(states: List<ServicePermissionState>) {

@@ -18,6 +18,7 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.settings
 
 import android.app.Activity
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 
 import androidx.activity.ComponentActivity
@@ -26,18 +27,26 @@ import androidx.lifecycle.viewModelScope
 
 import com.buzbuz.smartautoclicker.core.base.workarounds.isImpactedByInputBlock
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.GrantCommandType
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.MultiUserActionResult
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuMultiUserManager
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
+import com.buzbuz.smartautoclicker.core.common.backup.BackupRepository
+import com.buzbuz.smartautoclicker.core.common.backup.model.ExportProgress
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.ProStatus
+import com.buzbuz.smartautoclicker.core.display.config.DisplayConfigManager
+import com.buzbuz.smartautoclicker.core.domain.SmartRepository
+import com.buzbuz.smartautoclicker.core.dumb.domain.IDumbRepository
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
+import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerPreset
 import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
@@ -53,17 +62,22 @@ import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.toPurchaseIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 import java.util.concurrent.atomic.AtomicLong
 
@@ -80,6 +94,12 @@ class SettingsViewModel @Inject constructor(
     private val shizukuGranter: ShizukuPrivilegeGranter,
     private val wirelessGranter: WirelessAdbPrivilegeGranter,
     appVersionProvider: AppVersionProvider,
+    private val shizukuMultiUserManager: ShizukuMultiUserManager,
+    private val backupRepository: BackupRepository,
+    private val smartRepository: SmartRepository,
+    private val dumbRepository: IDumbRepository,
+    private val displayConfigManager: DisplayConfigManager,
+    private val syncFileWriter: SyncFileWriter,
 ) : ViewModel() {
 
     private val appVersion: String = appVersionProvider.getAppVersion()
@@ -99,7 +119,17 @@ class SettingsViewModel @Inject constructor(
     private val autoAccessibilityActionState: MutableStateFlow<AutoAccessibilityActionState> =
         MutableStateFlow(AutoAccessibilityActionState())
 
+    private val multiUserState: MutableStateFlow<MultiUserSyncUiState> =
+        MutableStateFlow(MultiUserSyncUiState())
+
+    private val latestSmartScenarios: MutableStateFlow<List<ScenarioOption>> =
+        MutableStateFlow(emptyList())
+
+    private val persistentCountersActionState: MutableStateFlow<PersistentCountersActionState> =
+        MutableStateFlow(PersistentCountersActionState())
+
     private var reconnectJob: Job? = null
+    private var loadPersistentCountersJob: Job? = null
 
     private val latestHumanizerProfile: MutableStateFlow<HumanizerProfile> =
         MutableStateFlow(HumanizerProfile())
@@ -152,7 +182,8 @@ class SettingsViewModel @Inject constructor(
                         isVerifiedGranted = when (command.type) {
                             GrantCommandType.WRITE_SECURE_SETTINGS -> writeSecureGranted
                             GrantCommandType.ACCESS_RESTRICTED_SETTINGS,
-                            GrantCommandType.RUN_ANY_IN_BACKGROUND -> {
+                            GrantCommandType.RUN_ANY_IN_BACKGROUND,
+                            GrantCommandType.PROJECT_MEDIA -> {
                                 if (command.type in verifiedGrants) true else null
                             }
                         }
@@ -171,10 +202,11 @@ class SettingsViewModel @Inject constructor(
         combine(
             combine(
                 settingsRepository.isAdaptiveFpsEnabledFlow,
+                settingsRepository.isVolumeKeyToggleEnabledFlow,
                 settingsRepository.humanizerProfileFlow,
                 settingsRepository.touchGracePauseSettingsFlow,
-            ) { adaptiveFpsEnabled, humanizer, touchGracePause ->
-                Triple(adaptiveFpsEnabled, humanizer, touchGracePause)
+            ) { adaptiveFpsEnabled, volumeKeyToggleEnabled, humanizer, touchGracePause ->
+                EngineGroupA(adaptiveFpsEnabled, volumeKeyToggleEnabled, humanizer, touchGracePause)
             },
             combine(
                 settingsRepository.freezeWatchdogSettingsFlow,
@@ -184,15 +216,27 @@ class SettingsViewModel @Inject constructor(
                 Triple(freezeWatchdog, stepConfirm, safetyGuard)
             },
             settingsRepository.miniHudPinnedCounterNameFlow,
-        ) { (adaptiveFpsEnabled, humanizer, touchGracePause), (freezeWatchdog, stepConfirm, safetyGuard), miniHudPinnedCounterName ->
+        ) { groupA, (freezeWatchdog, stepConfirm, safetyGuard), miniHudPinnedCounterName ->
             EngineReliabilityUiState(
-                isAdaptiveFpsEnabled = adaptiveFpsEnabled,
-                humanizer = humanizer,
-                touchGracePause = touchGracePause,
+                isAdaptiveFpsEnabled = groupA.isAdaptiveFpsEnabled,
+                isVolumeKeyToggleEnabled = groupA.isVolumeKeyToggleEnabled,
+                humanizer = groupA.humanizer,
+                touchGracePause = groupA.touchGracePause,
                 freezeWatchdog = freezeWatchdog,
                 stepConfirm = stepConfirm,
                 safetyGuard = safetyGuard,
                 miniHudPinnedCounterName = miniHudPinnedCounterName,
+            )
+        }
+
+    private val persistentCountersUiState: Flow<PersistentCountersUiState> =
+        combine(latestSmartScenarios, persistentCountersActionState) { scenarios, actionState ->
+            PersistentCountersUiState(
+                smartScenarios = scenarios,
+                selectedScenarioId = actionState.selectedScenarioId,
+                counterNames = actionState.counterNames,
+                isLoading = actionState.isLoading,
+                isSaving = actionState.isSaving,
             )
         }
 
@@ -223,19 +267,29 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.safetyGuardSettingsFlow.collect { latestSafetyGuardSettings.value = it }
         }
+        viewModelScope.launch {
+            smartRepository.scenarios.collect { scenarios ->
+                latestSmartScenarios.value = scenarios.map { scenario ->
+                    ScenarioOption(id = scenario.id.databaseId, name = scenario.name)
+                }
+            }
+        }
     }
 
     /** Null until the settings are loaded. */
     val uiState: StateFlow<SettingsUiState?> =
         combine(
-            switches,
-            revenueRepository.isPrivacySettingRequired,
-            proField,
+            combine(switches, revenueRepository.isPrivacySettingRequired, proField) { switchItems, privacyRequired, pro ->
+                Triple(switchItems, privacyRequired, pro)
+            },
             missingPermissionsCount,
             combine(autoAccessibilityUiState, engineReliabilityUiState) { autoAccessibility, engineReliability ->
                 autoAccessibility to engineReliability
             },
-        ) { switchItems, isPrivacySettingRequired, pro, missingPermissions, (autoAccessibility, engineReliability) ->
+            combine(multiUserState, persistentCountersUiState) { multiUser, persistentCounters ->
+                multiUser to persistentCounters
+            },
+        ) { (switchItems, isPrivacySettingRequired, pro), missingPermissions, (autoAccessibility, engineReliability), (multiUser, persistentCounters) ->
             SettingsUiState(
                 switches = switchItems,
                 showPrivacySettings = isPrivacySettingRequired,
@@ -244,6 +298,8 @@ class SettingsViewModel @Inject constructor(
                 appVersion = appVersion,
                 autoAccessibility = autoAccessibility,
                 engineReliability = engineReliability,
+                multiUser = multiUser,
+                persistentCounters = persistentCounters,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -277,8 +333,17 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.toggleAdaptiveFps()
     }
 
+    fun toggleVolumeKeyToggle() {
+        settingsRepository.toggleVolumeKeyToggle()
+    }
+
     fun setHumanizerEnabled(enabled: Boolean) {
         updateHumanizerProfile { it.copy(enabled = enabled) }
+    }
+
+    fun setHumanizerPreset(preset: HumanizerPreset) {
+        if (preset == HumanizerPreset.CUSTOM) return
+        updateHumanizerProfile { preset.applyTo(it) }
     }
 
     fun setHumanizerPositionOffset(raw: String) {
@@ -318,6 +383,16 @@ class SettingsViewModel @Inject constructor(
         updateFreezeWatchdogSettings { it.copy(timeoutSeconds = value) }
     }
 
+    fun setFreezeWatchdogRecoveryGroupId(raw: String) {
+        val value = parseClampedLong(
+            raw = raw,
+            min = FREEZE_WATCHDOG_RECOVERY_GROUP_UI_MIN,
+            max = FREEZE_WATCHDOG_RECOVERY_GROUP_MAX,
+        ) ?: return
+        val storedId = if (value <= 0L) FREEZE_WATCHDOG_NO_RECOVERY_GROUP_ID else value
+        updateFreezeWatchdogSettings { it.copy(recoveryGroupId = storedId) }
+    }
+
     fun setFreezeWatchdogPauseOnFreeze(pauseOnFreeze: Boolean) {
         updateFreezeWatchdogSettings { it.copy(pauseOnFreeze = pauseOnFreeze) }
     }
@@ -348,8 +423,398 @@ class SettingsViewModel @Inject constructor(
         updateSafetyGuardSettings { it.copy(stopOnCap = stopOnCap) }
     }
 
+    fun openPersistentCountersDialog() {
+        val scenarios = latestSmartScenarios.value
+        val currentSelection = persistentCountersActionState.value.selectedScenarioId
+        val targetScenarioId = scenarios.firstOrNull { it.id == currentSelection }?.id
+            ?: scenarios.firstOrNull()?.id
+        if (targetScenarioId == null) {
+            persistentCountersActionState.update {
+                it.copy(selectedScenarioId = null, counterNames = emptySet(), isLoading = false)
+            }
+            return
+        }
+        selectPersistentCounterScenario(targetScenarioId)
+    }
+
+    fun selectPersistentCounterScenario(scenarioId: Long) {
+        loadPersistentCountersJob?.cancel()
+        persistentCountersActionState.update {
+            it.copy(selectedScenarioId = scenarioId, isLoading = true)
+        }
+        loadPersistentCountersJob = viewModelScope.launch {
+            val names = settingsRepository.getPersistentCounterNames(scenarioId)
+            persistentCountersActionState.update { state ->
+                if (state.selectedScenarioId == scenarioId) {
+                    state.copy(counterNames = names, isLoading = false)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun savePersistentCounterNames(scenarioId: Long, rawNames: String) {
+        if (persistentCountersActionState.value.isSaving) return
+        val parsedNames = parsePersistentCounterNames(rawNames)
+        persistentCountersActionState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            try {
+                settingsRepository.setPersistentCounterNames(scenarioId, parsedNames)
+                persistentCountersActionState.update { state ->
+                    if (state.selectedScenarioId == scenarioId) {
+                        state.copy(counterNames = parsedNames)
+                    } else {
+                        state
+                    }
+                }
+                val scenarioName = latestSmartScenarios.value
+                    .firstOrNull { it.id == scenarioId }
+                    ?.name
+                    ?: "#$scenarioId"
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_persistent_counters_saved,
+                        formatArgs = listOf(FeedbackArg.Text(scenarioName)),
+                        tone = FeedbackTone.SUCCESS,
+                    )
+                )
+            } finally {
+                persistentCountersActionState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
     fun setMiniHudPinnedCounterName(counterName: String) {
         settingsRepository.setMiniHudPinnedCounterName(counterName.trim())
+    }
+
+    fun refreshSecondaryUsers() {
+        if (!ensureShizukuReadyForMultiUser()) return
+        if (multiUserState.value.isBusy) return
+
+        multiUserState.update { it.copy(isLoadingUsers = true) }
+        viewModelScope.launch {
+            try {
+                when (val result = shizukuMultiUserManager.listSecondaryUsers()) {
+                    is MultiUserActionResult.UsersLoaded -> {
+                        multiUserState.update {
+                            it.copy(users = result.users, hasLoadedUsers = true)
+                        }
+                        setFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_multi_user_users_loaded,
+                                formatArgs = listOf(FeedbackArg.Number(result.users.size)),
+                                tone = FeedbackTone.INFO,
+                            )
+                        )
+                    }
+
+                    MultiUserActionResult.ShizukuNotReady -> setMultiUserShizukuNotReadyFeedback()
+
+                    is MultiUserActionResult.Failed -> setMultiUserFailedFeedback(result.message)
+
+                    is MultiUserActionResult.Success -> Unit
+                }
+            } finally {
+                multiUserState.update { it.copy(isLoadingUsers = false) }
+            }
+        }
+    }
+
+    fun installAndGrantForUser(targetUserId: Int) {
+        if (!ensureShizukuReadyForMultiUser()) return
+        if (multiUserState.value.isBusy) return
+
+        multiUserState.update {
+            it.copy(activeAction = ActiveMultiUserAction(targetUserId, MultiUserActionType.INSTALL_AND_GRANT))
+        }
+        viewModelScope.launch {
+            try {
+                when (val result = shizukuMultiUserManager.installAndGrantForUser(targetUserId)) {
+                    is MultiUserActionResult.Success -> {
+                        setFeedback(
+                            if (result.message.isNotBlank()) {
+                                AutoAccessibilityFeedback(
+                                    messageRes = R.string.feedback_multi_user_action_succeeded,
+                                    formatArgs = listOf(FeedbackArg.Text(result.message)),
+                                    tone = FeedbackTone.SUCCESS,
+                                )
+                            } else {
+                                AutoAccessibilityFeedback(
+                                    messageRes = R.string.feedback_multi_user_install_succeeded,
+                                    formatArgs = listOf(FeedbackArg.Number(targetUserId)),
+                                    tone = FeedbackTone.SUCCESS,
+                                )
+                            }
+                        )
+                    }
+
+                    MultiUserActionResult.ShizukuNotReady -> setMultiUserShizukuNotReadyFeedback()
+
+                    is MultiUserActionResult.Failed -> setMultiUserFailedFeedback(result.message)
+
+                    is MultiUserActionResult.UsersLoaded -> Unit
+                }
+            } finally {
+                multiUserState.update { it.copy(activeAction = null) }
+            }
+        }
+    }
+
+    fun syncSettingsToUser(targetUserId: Int) {
+        if (!ensureShizukuReadyForMultiUser()) return
+        if (isTargetUserKnownStopped(targetUserId)) return
+        if (multiUserState.value.isBusy) return
+
+        multiUserState.update {
+            it.copy(activeAction = ActiveMultiUserAction(targetUserId, MultiUserActionType.SYNC_SETTINGS))
+        }
+        viewModelScope.launch {
+            try {
+                val json = settingsRepository.exportSettingsJson()
+                val writeResult = syncFileWriter.writeTextFile(
+                    fileName = SyncFileWriter.SYNC_SETTINGS_FILE_NAME,
+                    mimeType = SyncFileWriter.MIME_JSON,
+                    content = json,
+                )
+                if (writeResult.isFailure) {
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_sync_file_failed,
+                            formatArgs = listOf(FeedbackArg.Text(SyncFileWriter.SYNC_SETTINGS_FILE_NAME)),
+                            tone = FeedbackTone.ERROR,
+                        )
+                    )
+                    return@launch
+                }
+
+                val copyResult = shizukuMultiUserManager.copySyncFileToUser(
+                    fileName = SyncFileWriter.SYNC_SETTINGS_FILE_NAME,
+                    targetUserId = targetUserId,
+                )
+                handleMultiUserCopyResult(
+                    result = copyResult,
+                    successFeedback = AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_multi_user_settings_synced,
+                        formatArgs = listOf(
+                            FeedbackArg.Text(SyncFileWriter.SYNC_SETTINGS_FILE_NAME),
+                            FeedbackArg.Number(targetUserId),
+                        ),
+                        tone = FeedbackTone.SUCCESS,
+                    ),
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                setMultiUserFailedFeedback(ex.message ?: ex.javaClass.simpleName)
+            } finally {
+                multiUserState.update { it.copy(activeAction = null) }
+            }
+        }
+    }
+
+    fun syncScenariosToUser(targetUserId: Int) {
+        if (!ensureShizukuReadyForMultiUser()) return
+        if (isTargetUserKnownStopped(targetUserId)) return
+        if (multiUserState.value.isBusy) return
+
+        multiUserState.update {
+            it.copy(activeAction = ActiveMultiUserAction(targetUserId, MultiUserActionType.SYNC_SCENARIOS))
+        }
+        viewModelScope.launch {
+            var destination: SyncDestination? = null
+            try {
+                val smartIds = smartRepository.scenarios.first().map { it.id.databaseId }
+                val dumbIds = dumbRepository.dumbScenarios.first().map { it.id.databaseId }
+                if (smartIds.isEmpty() && dumbIds.isEmpty()) {
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_no_scenarios,
+                            tone = FeedbackTone.WARNING,
+                        )
+                    )
+                    return@launch
+                }
+
+                destination = syncFileWriter.prepareDestination(
+                    fileName = SyncFileWriter.SYNC_SCENARIOS_FILE_NAME,
+                    mimeType = SyncFileWriter.MIME_ZIP,
+                ).getOrElse {
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_sync_file_failed,
+                            formatArgs = listOf(FeedbackArg.Text(SyncFileWriter.SYNC_SCENARIOS_FILE_NAME)),
+                            tone = FeedbackTone.ERROR,
+                        )
+                    )
+                    return@launch
+                }
+
+                val terminalProgress = backupRepository.exportScenarios(
+                    zipFileUri = destination.uri,
+                    dumbScenarioIds = dumbIds,
+                    smartScenarioIds = smartIds,
+                    screenSize = displayConfigManager.displayConfig.sizePx,
+                ).firstOrNull { progress ->
+                    progress is ExportProgress.Done || progress is ExportProgress.Error
+                }
+
+                if (terminalProgress !is ExportProgress.Done) {
+                    destination.discard()
+                    destination = null
+                    val failureDetail = (terminalProgress as? ExportProgress.Error)?.cause?.name
+                        ?: SyncFileWriter.SYNC_SCENARIOS_FILE_NAME
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_sync_file_failed,
+                            formatArgs = listOf(FeedbackArg.Text(failureDetail)),
+                            tone = FeedbackTone.ERROR,
+                        )
+                    )
+                    return@launch
+                }
+
+                destination.finalize()
+                destination = null
+
+                val copyResult = shizukuMultiUserManager.copySyncFileToUser(
+                    fileName = SyncFileWriter.SYNC_SCENARIOS_FILE_NAME,
+                    targetUserId = targetUserId,
+                )
+                handleMultiUserCopyResult(
+                    result = copyResult,
+                    successFeedback = AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_multi_user_scenarios_synced,
+                        formatArgs = listOf(
+                            FeedbackArg.Number(terminalProgress.scenarioCount),
+                            FeedbackArg.Number(targetUserId),
+                        ),
+                        tone = FeedbackTone.SUCCESS,
+                    ),
+                )
+            } catch (ce: CancellationException) {
+                withContext(NonCancellable) { destination?.discard() }
+                throw ce
+            } catch (ex: Exception) {
+                destination?.discard()
+                setMultiUserFailedFeedback(ex.message ?: ex.javaClass.simpleName)
+            } finally {
+                multiUserState.update { it.copy(activeAction = null) }
+            }
+        }
+    }
+
+    fun importSettingsJsonFromUri(uri: Uri) {
+        if (multiUserState.value.isBusy) return
+        multiUserState.update { it.copy(isImportingSettings = true) }
+        viewModelScope.launch {
+            try {
+                val rawJson = syncFileWriter.readUtf8FromUri(uri).getOrElse { error ->
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_settings_import_failed,
+                            formatArgs = listOf(FeedbackArg.Text(error.message ?: error.javaClass.simpleName)),
+                            tone = FeedbackTone.ERROR,
+                        )
+                    )
+                    return@launch
+                }
+                val result = settingsRepository.importSettingsJson(rawJson)
+                if (result.isSuccess) {
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_settings_imported,
+                            tone = FeedbackTone.SUCCESS,
+                        )
+                    )
+                } else {
+                    val error = result.exceptionOrNull()
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_multi_user_settings_import_failed,
+                            formatArgs = listOf(FeedbackArg.Text(error?.message ?: "Invalid JSON")),
+                            tone = FeedbackTone.ERROR,
+                        )
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_multi_user_settings_import_failed,
+                        formatArgs = listOf(FeedbackArg.Text(ex.message ?: ex.javaClass.simpleName)),
+                        tone = FeedbackTone.ERROR,
+                    )
+                )
+            } finally {
+                multiUserState.update { it.copy(isImportingSettings = false) }
+            }
+        }
+    }
+
+    fun onSettingsImportPickerUnavailable() {
+        setFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_multi_user_picker_unavailable,
+                tone = FeedbackTone.WARNING,
+            )
+        )
+    }
+
+    private fun ensureShizukuReadyForMultiUser(): Boolean {
+        if (shizukuGranter.refreshStatus() != ShizukuStatus.READY) {
+            setMultiUserShizukuNotReadyFeedback()
+            return false
+        }
+        return true
+    }
+
+    private fun isTargetUserKnownStopped(targetUserId: Int): Boolean {
+        val target = multiUserState.value.users.firstOrNull { it.id == targetUserId }
+        if (target != null && !target.isRunning) {
+            setFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_multi_user_user_stopped,
+                    formatArgs = listOf(FeedbackArg.Number(targetUserId)),
+                    tone = FeedbackTone.WARNING,
+                )
+            )
+            return true
+        }
+        return false
+    }
+
+    private fun handleMultiUserCopyResult(
+        result: MultiUserActionResult,
+        successFeedback: AutoAccessibilityFeedback,
+    ) {
+        when (result) {
+            is MultiUserActionResult.Success -> setFeedback(successFeedback)
+            MultiUserActionResult.ShizukuNotReady -> setMultiUserShizukuNotReadyFeedback()
+            is MultiUserActionResult.Failed -> setMultiUserFailedFeedback(result.message)
+            is MultiUserActionResult.UsersLoaded -> Unit
+        }
+    }
+
+    private fun setMultiUserShizukuNotReadyFeedback() {
+        setFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_multi_user_shizuku_not_ready,
+                tone = FeedbackTone.WARNING,
+            )
+        )
+    }
+
+    private fun setMultiUserFailedFeedback(message: String) {
+        setFeedback(
+            AutoAccessibilityFeedback(
+                messageRes = R.string.feedback_multi_user_action_failed,
+                formatArgs = listOf(FeedbackArg.Text(message)),
+                tone = FeedbackTone.ERROR,
+            )
+        )
     }
 
     private fun updateHumanizerProfile(transform: (HumanizerProfile) -> HumanizerProfile) {
@@ -460,7 +925,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val result = shizukuGranter.grantPrivileges()
-                handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_shizuku))
+                handlePrivilegeGrantResult(
+                    result = result,
+                    source = FeedbackArg.Res(R.string.feedback_source_shizuku),
+                    grantedTypes = SHIZUKU_CORE_GRANT_TYPES,
+                )
             } finally {
                 autoAccessibilityActionState.update { it.copy(isShizukuGranting = false) }
                 refreshPermissions()
@@ -521,6 +990,7 @@ class SettingsViewModel @Inject constructor(
                     handlePrivilegeGrantResult(
                         result = result,
                         source = FeedbackArg.Res(R.string.feedback_source_shizuku),
+                        grantedTypes = listOf(type),
                     )
                 }
             } finally {
@@ -552,7 +1022,11 @@ class SettingsViewModel @Inject constructor(
 
         viewModelScope.launch {
             val result = wirelessGranter.pairAndGrant(sanitizedCode, pairingPortOverride)
-            handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_wireless_adb))
+            handlePrivilegeGrantResult(
+                result = result,
+                source = FeedbackArg.Res(R.string.feedback_source_wireless_adb),
+                grantedTypes = GrantCommandType.entries,
+            )
             refreshPermissions()
         }
     }
@@ -560,7 +1034,11 @@ class SettingsViewModel @Inject constructor(
     fun grantWirelessAlreadyPaired() {
         viewModelScope.launch {
             val result = wirelessGranter.grantWithPairedConnection()
-            handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_wireless_adb))
+            handlePrivilegeGrantResult(
+                result = result,
+                source = FeedbackArg.Res(R.string.feedback_source_wireless_adb),
+                grantedTypes = GrantCommandType.entries,
+            )
             refreshPermissions()
         }
     }
@@ -632,11 +1110,12 @@ class SettingsViewModel @Inject constructor(
     private suspend fun handlePrivilegeGrantResult(
         result: PrivilegeGrantResult,
         source: FeedbackArg,
+        grantedTypes: Collection<GrantCommandType>,
         cooldownMs: Long = 0L,
     ) {
         when (result) {
             is PrivilegeGrantResult.Success -> {
-                sessionVerifiedGrants.update { it + GrantCommandType.entries }
+                sessionVerifiedGrants.update { it + grantedTypes }
                 if (settingsRepository.awaitAutoAccessibilityEnabled()) {
                     val enableResult = reconnectAndPollAccessibility(
                         forceCycle = !isAccessibilityServiceRunning(),
@@ -845,13 +1324,44 @@ internal fun buildAdbGrantCommands(packageName: String): List<AdbGrantCommand> =
             labelRes = R.string.label_adb_cmd_background,
             command = "appops set $packageName RUN_ANY_IN_BACKGROUND allow",
         ),
+        AdbGrantCommand(
+            type = GrantCommandType.PROJECT_MEDIA,
+            labelRes = R.string.label_adb_cmd_project_media,
+            command = "appops set $packageName PROJECT_MEDIA allow",
+        ),
     )
+
+internal fun parsePersistentCounterNames(raw: String): Set<String> =
+    raw.split(',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toCollection(linkedSetOf())
 
 private data class AutoAccessibilityActionState(
     val isShizukuGranting: Boolean = false,
     val isReconnecting: Boolean = false,
     val grantingCommandType: GrantCommandType? = null,
     val feedback: AutoAccessibilityFeedback? = null,
+)
+
+private data class EngineGroupA(
+    val isAdaptiveFpsEnabled: Boolean,
+    val isVolumeKeyToggleEnabled: Boolean,
+    val humanizer: HumanizerProfile,
+    val touchGracePause: TouchGracePauseSettings,
+)
+
+private data class PersistentCountersActionState(
+    val selectedScenarioId: Long? = null,
+    val counterNames: Set<String> = emptySet(),
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
+)
+
+private val SHIZUKU_CORE_GRANT_TYPES: List<GrantCommandType> = listOf(
+    GrantCommandType.WRITE_SECURE_SETTINGS,
+    GrantCommandType.ACCESS_RESTRICTED_SETTINGS,
+    GrantCommandType.RUN_ANY_IN_BACKGROUND,
 )
 
 private const val PAIRING_CODE_LENGTH = 6
@@ -868,6 +1378,9 @@ internal const val TOUCH_GRACE_PAUSE_MIN_MS = 500L
 internal const val TOUCH_GRACE_PAUSE_MAX_MS = 10_000L
 internal const val FREEZE_WATCHDOG_TIMEOUT_MIN_SEC = 5
 internal const val FREEZE_WATCHDOG_TIMEOUT_MAX_SEC = 600
+internal const val FREEZE_WATCHDOG_RECOVERY_GROUP_UI_MIN = 0L
+internal const val FREEZE_WATCHDOG_RECOVERY_GROUP_MAX = 999_999_999L
+internal const val FREEZE_WATCHDOG_NO_RECOVERY_GROUP_ID = -1L
 internal const val STEP_CONFIRM_MAX_WAIT_MIN_MS = 250L
 internal const val STEP_CONFIRM_MAX_WAIT_MAX_MS = 30_000L
 

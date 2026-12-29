@@ -332,4 +332,50 @@
     <string name="content_desc_expand_section" tools:ignore="ExtraTranslation">توسيع</string>
     <string name="content_desc_collapse_section" tools:ignore="ExtraTranslation">طيّ</string>
 
+    <!-- Power Automation & Multi-User Sync (S6.4-S6.5) -->
+    <string name="label_adb_cmd_project_media" tools:ignore="ExtraTranslation">السماح بـ PROJECT_MEDIA</string>
+    <string name="field_volume_key_toggle_title" tools:ignore="ExtraTranslation">التبديل السريع بزر خفض الصوت</string>
+    <string name="field_volume_key_toggle_desc" tools:ignore="ExtraTranslation">إيقاف السيناريو قيد التشغيل مؤقتًا أو استئنافه باستخدام زر خفض الصوت.</string>
+    <string name="label_humanizer_presets" tools:ignore="ExtraTranslation">الإعداد المسبق</string>
+    <string name="humanizer_preset_subtle" tools:ignore="ExtraTranslation">خفيف</string>
+    <string name="humanizer_preset_balanced" tools:ignore="ExtraTranslation">متوازن</string>
+    <string name="humanizer_preset_aggressive" tools:ignore="ExtraTranslation">قوي</string>
+    <string name="humanizer_preset_custom" tools:ignore="ExtraTranslation">مخصّص</string>
+    <string name="label_freeze_watchdog_recovery_group_id" tools:ignore="ExtraTranslation">معرّف مجموعة الاسترداد</string>
+    <string name="helper_freeze_watchdog_recovery_group_id" tools:ignore="ExtraTranslation">معرّف المجموعة التي يتم التبديل إليها عند التجمّد (0 = لا شيء).</string>
+    <string name="button_manage_persistent_counters" tools:ignore="ExtraTranslation">إدارة العدادات الدائمة</string>
+    <string name="dialog_title_persistent_counters" tools:ignore="ExtraTranslation">العدادات الدائمة</string>
+    <string name="label_persistent_counters_scenario" tools:ignore="ExtraTranslation">سيناريو ذكي</string>
+    <string name="label_persistent_counters_names" tools:ignore="ExtraTranslation">أسماء العدادات (مفصولة بفواصل)</string>
+    <string name="placeholder_persistent_counters_names" tools:ignore="ExtraTranslation">مثال: Coins, Wins</string>
+    <string name="helper_persistent_counters_names" tools:ignore="ExtraTranslation">افصل الأسماء بفواصل إنجليزية (,). اترك الحقل فارغًا للمسح.</string>
+    <string name="message_persistent_counters_no_scenarios" tools:ignore="ExtraTranslation">لا توجد سيناريوهات ذكية متاحة بعد.</string>
+    <string name="feedback_persistent_counters_saved" tools:ignore="ExtraTranslation">تم حفظ العدادات الدائمة للسيناريو \"%1$s\".</string>
+    <string name="title_multi_user_sync" tools:ignore="ExtraTranslation">مزامنة المستخدمين المتعددين</string>
+    <string name="desc_multi_user_sync_collapsed" tools:ignore="ExtraTranslation">تثبيت Klick\'r ومنح الأذونات ومزامنة الملفات إلى المساحات الثانوية عبر Shizuku.</string>
+    <string name="desc_multi_user_sync_shizuku_required" tools:ignore="ExtraTranslation">يجب أن يكون Shizuku قيد التشغيل وممنوحًا لعرض المساحات الثانوية أو التثبيت أو المزامنة.</string>
+    <string name="button_multi_user_refresh" tools:ignore="ExtraTranslation">تحديث المستخدمين</string>
+    <string name="message_multi_user_empty" tools:ignore="ExtraTranslation">لم يتم العثور على مساحات ثانوية.</string>
+    <string name="label_multi_user_name_fallback" tools:ignore="ExtraTranslation">المستخدم %1$d</string>
+    <string name="label_multi_user_status_running" tools:ignore="ExtraTranslation">قيد التشغيل</string>
+    <string name="label_multi_user_status_stopped" tools:ignore="ExtraTranslation">متوقف — افتح المساحة أولاً</string>
+    <string name="button_multi_user_install_grant" tools:ignore="ExtraTranslation">تثبيت ومنح</string>
+    <string name="button_multi_user_sync_settings" tools:ignore="ExtraTranslation">مزامنة الإعدادات</string>
+    <string name="button_multi_user_sync_scenarios" tools:ignore="ExtraTranslation">مزامنة السيناريوهات</string>
+    <string name="button_multi_user_import_settings" tools:ignore="ExtraTranslation">استيراد klickr_settings.json</string>
+    <string name="helper_multi_user_import" tools:ignore="ExtraTranslation">استورد klickr_scenarios.zip من قسم النسخ الاحتياطي. يجب فتح المساحة المستهدفة مرة واحدة قبل مزامنة الملفات.</string>
+    <string name="feedback_multi_user_shizuku_not_ready" tools:ignore="ExtraTranslation">Shizuku غير جاهز. شغّل Shizuku وامنح الإذن أولاً.</string>
+    <string name="feedback_multi_user_users_loaded" tools:ignore="ExtraTranslation">تم تحميل %1$d مساحة ثانوية.</string>
+    <string name="feedback_multi_user_user_stopped" tools:ignore="ExtraTranslation">المستخدم %1$d متوقف. افتح تلك المساحة مرة واحدة قبل المزامنة.</string>
+    <string name="feedback_multi_user_action_succeeded" tools:ignore="ExtraTranslation">تم: %1$s</string>
+    <string name="feedback_multi_user_install_succeeded" tools:ignore="ExtraTranslation">تم التثبيت ومنح الأذونات للمستخدم %1$d.</string>
+    <string name="feedback_multi_user_action_failed" tools:ignore="ExtraTranslation">فشل إجراء المستخدمين المتعددين: %1$s</string>
+    <string name="feedback_multi_user_no_scenarios" tools:ignore="ExtraTranslation">لا توجد سيناريوهات للمزامنة بعد.</string>
+    <string name="feedback_multi_user_sync_file_failed" tools:ignore="ExtraTranslation">تعذّر كتابة ملف المزامنة %1$s.</string>
+    <string name="feedback_multi_user_settings_synced" tools:ignore="ExtraTranslation">تمت مزامنة %1$s إلى المستخدم %2$d.</string>
+    <string name="feedback_multi_user_scenarios_synced" tools:ignore="ExtraTranslation">تمت مزامنة %1$d سيناريو إلى المستخدم %2$d.</string>
+    <string name="feedback_multi_user_settings_imported" tools:ignore="ExtraTranslation">تم استيراد الإعدادات من klickr_settings.json.</string>
+    <string name="feedback_multi_user_settings_import_failed" tools:ignore="ExtraTranslation">تعذّر استيراد ملف إعدادات JSON: %1$s</string>
+    <string name="feedback_multi_user_picker_unavailable" tools:ignore="ExtraTranslation">لا يوجد تطبيق اختيار ملفات لفتح ملفات JSON.</string>
+
 </resources>

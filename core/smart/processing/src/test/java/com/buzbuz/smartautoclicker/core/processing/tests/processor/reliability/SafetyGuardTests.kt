@@ -46,6 +46,7 @@ class SafetyGuardTests {
         override fun setCounterValue(counterName: String, value: Double) {
             values[counterName] = value
         }
+        override fun snapshot(): Map<String, Double> = values.toMap()
     }
 
     private val settings = SafetyGuardSettings(

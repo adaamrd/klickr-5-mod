@@ -31,6 +31,10 @@ interface DebuggingNavigator {
     @MainThread
     fun pushDebugReportDialog(backStack: OverlayBackStack)
 
+    /** Push the live quick diagnostics dialog (event group switcher and ring-buffer log). */
+    @MainThread
+    fun pushQuickDiagnosticsDialog(backStack: OverlayBackStack) {}
+
     /** Push the menu trying [triedElement] on the current screen, until it is closed. */
     @MainThread
     fun pushTryEventMenu(backStack: OverlayBackStack, scenario: Scenario, triedElement: Event)

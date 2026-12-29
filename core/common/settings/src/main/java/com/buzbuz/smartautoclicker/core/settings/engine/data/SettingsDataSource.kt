@@ -119,6 +119,19 @@ internal class SettingsDataSource @Inject constructor(
         val KEY_SAFETY_GUARD_STOP_ON_CAP: Preferences.Key<Boolean> =
             booleanPreferencesKey("safetyGuardStopOnCap")
 
+        val KEY_MENU_COLLAPSED: Preferences.Key<Boolean> =
+            booleanPreferencesKey("menuCollapsed")
+        val KEY_MINI_HUD_PINNED_COUNTER: Preferences.Key<String> =
+            stringPreferencesKey("miniHudPinnedCounter")
+        val KEY_PINNED_SCENARIO_KEYS: Preferences.Key<Set<String>> =
+            stringSetPreferencesKey("pinnedScenarioKeys")
+        val KEY_SCENARIO_TAGS: Preferences.Key<String> =
+            stringPreferencesKey("scenarioTags")
+        val KEY_LAST_BACKUP_TIMESTAMP_MS: Preferences.Key<Long> =
+            longPreferencesKey("lastBackupTimestampMs")
+        val KEY_LAST_BACKUP_SIZE_BYTES: Preferences.Key<Long> =
+            longPreferencesKey("lastBackupSizeBytes")
+
         val KEY_PRO_GRACE_REMINDER_DISMISSED_AT: Preferences.Key<Long> =
             longPreferencesKey("proGraceReminderDismissedAt")
 
@@ -160,6 +173,57 @@ internal class SettingsDataSource @Inject constructor(
                     val value = valueStr.toDoubleOrNull() ?: continue
                     if (!value.isFinite()) continue
                     decoded[key] = value
+                } catch (_: IllegalArgumentException) {
+                    continue
+                }
+            }
+            return decoded
+        }
+
+        internal fun normalizeScenarioTags(tags: List<String>): List<String> =
+            tags.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .toList()
+
+        internal fun encodeScenarioTags(tagsByScenarioKey: Map<String, List<String>>): String =
+            tagsByScenarioKey.entries
+                .mapNotNull { (scenarioKey, tags) ->
+                    if (scenarioKey.isBlank()) return@mapNotNull null
+                    val normalized = normalizeScenarioTags(tags)
+                    if (normalized.isEmpty()) return@mapNotNull null
+                    val encodedKey = URLEncoder.encode(scenarioKey, Charsets.UTF_8.name())
+                    val encodedTags = normalized.joinToString(separator = ",") { tag ->
+                        URLEncoder.encode(tag, Charsets.UTF_8.name())
+                    }
+                    "$encodedKey=$encodedTags"
+                }
+                .joinToString(separator = "\n")
+
+        internal fun decodeScenarioTags(encoded: String): Map<String, List<String>> {
+            if (encoded.isBlank()) return emptyMap()
+            val decoded = LinkedHashMap<String, List<String>>()
+            for (rawLine in encoded.split('\n')) {
+                val line = rawLine.trimEnd('\r')
+                if (line.isBlank()) continue
+                val separatorIndex = line.indexOf('=')
+                if (separatorIndex <= 0) continue
+                val encodedKey = line.substring(0, separatorIndex)
+                val encodedTags = line.substring(separatorIndex + 1)
+                if (encodedTags.isBlank() || encodedTags.contains('=')) continue
+                try {
+                    val key = URLDecoder.decode(encodedKey, Charsets.UTF_8.name())
+                    if (key.isBlank()) continue
+                    val tags = encodedTags.split(',')
+                        .mapNotNull { rawTag ->
+                            if (rawTag.isBlank()) null
+                            else URLDecoder.decode(rawTag, Charsets.UTF_8.name())
+                        }
+                    val normalized = normalizeScenarioTags(tags)
+                    if (normalized.isNotEmpty()) {
+                        decoded[key] = normalized
+                    }
                 } catch (_: IllegalArgumentException) {
                     continue
                 }
@@ -382,6 +446,78 @@ internal class SettingsDataSource @Inject constructor(
         val key = counterCheckpointsKey(scenarioId)
         dataStore.edit { preferences ->
             preferences.remove(key)
+        }
+    }
+
+    internal fun isMenuCollapsed(): Flow<Boolean> =
+        dataStore.data.map { preferences -> preferences[KEY_MENU_COLLAPSED] ?: false }
+
+    internal suspend fun toggleMenuCollapsed() {
+        dataStore.edit { preferences ->
+            preferences[KEY_MENU_COLLAPSED] = !(preferences[KEY_MENU_COLLAPSED] ?: false)
+        }
+    }
+
+    internal suspend fun setMenuCollapsed(collapsed: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[KEY_MENU_COLLAPSED] = collapsed
+        }
+    }
+
+    internal fun miniHudPinnedCounterName(): Flow<String> =
+        dataStore.data.map { preferences -> preferences[KEY_MINI_HUD_PINNED_COUNTER] ?: "" }
+
+    internal suspend fun setMiniHudPinnedCounterName(name: String) {
+        dataStore.edit { preferences ->
+            if (name.isBlank()) preferences.remove(KEY_MINI_HUD_PINNED_COUNTER)
+            else preferences[KEY_MINI_HUD_PINNED_COUNTER] = name
+        }
+    }
+
+    internal fun pinnedScenarioKeys(): Flow<Set<String>> =
+        dataStore.data.map { preferences -> preferences[KEY_PINNED_SCENARIO_KEYS]?.toSet() ?: emptySet() }
+
+    internal suspend fun toggleScenarioPinned(scenarioKey: String) {
+        if (scenarioKey.isBlank()) return
+        dataStore.edit { preferences ->
+            val current = preferences[KEY_PINNED_SCENARIO_KEYS]?.toMutableSet() ?: mutableSetOf()
+            if (!current.add(scenarioKey)) {
+                current.remove(scenarioKey)
+            }
+            if (current.isEmpty()) preferences.remove(KEY_PINNED_SCENARIO_KEYS)
+            else preferences[KEY_PINNED_SCENARIO_KEYS] = current
+        }
+    }
+
+    internal fun scenarioTags(): Flow<Map<String, List<String>>> =
+        dataStore.data.map { preferences ->
+            val encoded = preferences[KEY_SCENARIO_TAGS] ?: return@map emptyMap()
+            decodeScenarioTags(encoded)
+        }
+
+    internal suspend fun setScenarioTags(scenarioKey: String, tags: List<String>) {
+        if (scenarioKey.isBlank()) return
+        val normalized = normalizeScenarioTags(tags)
+        dataStore.edit { preferences ->
+            val current = preferences[KEY_SCENARIO_TAGS]?.let(::decodeScenarioTags)?.toMutableMap()
+                ?: LinkedHashMap()
+            if (normalized.isEmpty()) current.remove(scenarioKey)
+            else current[scenarioKey] = normalized
+            if (current.isEmpty()) preferences.remove(KEY_SCENARIO_TAGS)
+            else preferences[KEY_SCENARIO_TAGS] = encodeScenarioTags(current)
+        }
+    }
+
+    internal fun lastBackupTimestampMs(): Flow<Long> =
+        dataStore.data.map { preferences -> preferences[KEY_LAST_BACKUP_TIMESTAMP_MS] ?: 0L }
+
+    internal fun lastBackupSizeBytes(): Flow<Long> =
+        dataStore.data.map { preferences -> preferences[KEY_LAST_BACKUP_SIZE_BYTES] ?: 0L }
+
+    internal suspend fun recordBackupCompleted(timestampMs: Long, sizeBytes: Long) {
+        dataStore.edit { preferences ->
+            preferences[KEY_LAST_BACKUP_TIMESTAMP_MS] = timestampMs.coerceAtLeast(0L)
+            preferences[KEY_LAST_BACKUP_SIZE_BYTES] = sizeBytes.coerceAtLeast(0L)
         }
     }
 }

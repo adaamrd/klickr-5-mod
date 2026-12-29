@@ -23,6 +23,7 @@ import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListene
 interface ICountersState {
     fun getCounterValue(counterName: String): Double?
     fun setCounterValue(counterName: String, value: Double)
+    fun snapshot(): Map<String, Double>
 }
 
 internal class CountersState(
@@ -49,4 +50,7 @@ internal class CountersState(
         onCounterChanged?.invoke(counterName, value)
         listener?.onCounterValueChanged(counterName, previous, value)
     }
+
+    override fun snapshot(): Map<String, Double> =
+        if (counterMap.isEmpty()) emptyMap() else LinkedHashMap(counterMap)
 }

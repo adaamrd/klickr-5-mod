@@ -53,6 +53,9 @@ import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScreenConditionS
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListener
+import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticRingBuffer
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -69,6 +72,7 @@ import kotlinx.coroutines.yield
 
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -103,6 +107,11 @@ class DetectorEngine @Inject constructor(
     private var checkpointCoordinator: CounterCheckpointCoordinator? = null
     /** Adaptive polling controller lowering frame rate while the screen stays unchanged. */
     private var adaptiveFpsController: AdaptiveFpsController = AdaptiveFpsController()
+    /** Bounded ring buffer backing [diagnosticLog]. */
+    private val diagnosticRingBuffer = DiagnosticRingBuffer()
+    /** Window tracking for throttled [currentFps] emissions. */
+    private var fpsWindowStartNs: Long = FPS_WINDOW_UNSET
+    private var fpsFrameCount: Int = 0
 
     /** Monotonic nanosecond clock for frame-pacing calculations. */
     @VisibleForTesting internal var monotonicNanos: () -> Long = System::nanoTime
@@ -131,6 +140,18 @@ class DetectorEngine @Inject constructor(
     private val _state = MutableStateFlow(DetectorState.CREATED)
     /** Current state of the detector. */
     internal val state: StateFlow<DetectorState> = _state
+
+    private val _currentFps = MutableStateFlow(0f)
+    internal val currentFps: StateFlow<Float> = _currentFps
+
+    private val _activeEventGroups = MutableStateFlow<List<LiveEventGroupState>>(emptyList())
+    internal val activeEventGroups: StateFlow<List<LiveEventGroupState>> = _activeEventGroups
+
+    private val _activeCounters = MutableStateFlow<Map<String, Double>>(emptyMap())
+    internal val activeCounters: StateFlow<Map<String, Double>> = _activeCounters
+
+    private val _diagnosticLog = MutableStateFlow<List<DiagnosticLogEntry>>(emptyList())
+    internal val diagnosticLog: StateFlow<List<DiagnosticLogEntry>> = _diagnosticLog
 
     /** Scenario currently processed. Null if not detecting. */
     private var minProcessingDurationNs: Long = DEFAULT_MIN_PROCESSING_DURATION_NS
@@ -292,6 +313,7 @@ class DetectorEngine @Inject constructor(
             }
 
             // Instantiate the processor and initialize its detection state.
+            resetDiagnosticState()
             scenarioProcessor = ScenarioProcessor(
                 processingTag = appComponentsProvider.originalAppId,
                 imageDetector = detector,
@@ -311,20 +333,44 @@ class DetectorEngine @Inject constructor(
                 stepConfirmSettings = stepConfirmSettings,
                 safetyGuardSettings = safetyGuardSettings,
                 counterInitialValues = counterInitialValues,
-                onCounterChanged = coordinator::onCounterChanged,
+                onCounterChanged = { name, value ->
+                    coordinator.onCounterChanged(name, value)
+                    updateActiveCounter(name, value)
+                },
                 onRequestPause = { stopDetection() },
                 onRequestStop = { stopDetection() },
                 latestFrameProvider = { displayRecorder.acquireLatestBitmap() },
+                onDiagnosticEntry = ::appendDiagnosticEntry,
             )
             // Apply touch grace watcher state after ScenarioProcessor construction (ActionExecutor.init calls resetState).
             actionExecutor.setTouchGracePauseEnabled(touchGracePauseSettings.enabled)
             if (touchGracePauseSettings.enabled) {
                 actionExecutor.startUserTouchWatchingIfNeeded()
             }
-            scenarioProcessor?.onScenarioStart(context)
+            scenarioProcessor?.let { processor ->
+                _activeEventGroups.value = processor.getEventGroupsSnapshot()
+                _activeCounters.value = processor.getCounterValuesSnapshot()
+                processor.onScenarioStart(context)
+            }
 
             processScreenImages()
         }
+    }
+
+    /** Toggle an event group live on [processingScope] so [EventsState] remains single-threaded. */
+    internal fun setEventGroupEnabled(groupId: Long, enabled: Boolean) {
+        processingScope?.launch {
+            val processor = scenarioProcessor ?: return@launch
+            if (processor.setEventGroupEnabled(groupId, enabled)) {
+                _activeEventGroups.value = processor.getEventGroupsSnapshot()
+            }
+        }
+    }
+
+    /** Clear all recorded entries in [diagnosticLog]. */
+    internal fun clearDiagnosticLog() {
+        diagnosticRingBuffer.clear()
+        _diagnosticLog.value = emptyList()
     }
 
     /**
@@ -356,6 +402,7 @@ class DetectorEngine @Inject constructor(
 
             if (_state.value == DetectorState.DETECTING) {
                 adaptiveFpsController.reset()
+                resetFpsWindow()
                 processingScope?.launchProcessingJob {
                     processScreenImages()
                 }
@@ -393,6 +440,7 @@ class DetectorEngine @Inject constructor(
             flushCheckpointsSafely()
             checkpointCoordinator = null
             adaptiveFpsController.reset()
+            resetDiagnosticState()
 
             scalingManager.stopScaling()
             displayRecorder.resizeDisplay(displayConfigManager.displayConfig.sizePx)
@@ -449,7 +497,13 @@ class DetectorEngine @Inject constructor(
                 val processor = scenarioProcessor
                 val frameStartNs = monotonicNanos()
                 processor?.process(screenFrame, frameGenerationId)
-                processingDurationNs = (monotonicNanos() - frameStartNs).coerceAtLeast(0L)
+                val frameEndNs = monotonicNanos()
+                processingDurationNs = (frameEndNs - frameStartNs).coerceAtLeast(0L)
+                recordFrameForFps(frameEndNs)
+
+                if (processor != null) {
+                    refreshActiveEventGroupsIfChanged(processor)
+                }
 
                 val actionExecuted = processor?.lastPassExecutedAction == true
                 if (actionExecuted) {
@@ -481,6 +535,65 @@ class DetectorEngine @Inject constructor(
 
             } ?: delay(NO_IMAGE_DELAY_MS.milliseconds)
         }
+    }
+
+    private fun appendDiagnosticEntry(entry: DiagnosticLogEntry) {
+        _diagnosticLog.value = diagnosticRingBuffer.add(entry)
+    }
+
+    private fun updateActiveCounter(name: String, value: Double) {
+        val current = _activeCounters.value
+        if (current[name] != value) {
+            _activeCounters.value = current + (name to value)
+        }
+    }
+
+    private fun refreshActiveEventGroupsIfChanged(processor: ScenarioProcessor) {
+        val current = _activeEventGroups.value
+        for (i in current.indices) {
+            val group = current[i]
+            if (group.isEnabled != processor.isEventGroupEnabled(group.id)) {
+                _activeEventGroups.value = processor.getEventGroupsSnapshot()
+                return
+            }
+        }
+    }
+
+    private fun recordFrameForFps(nowNs: Long) {
+        if (fpsWindowStartNs < 0L) {
+            fpsWindowStartNs = nowNs
+            fpsFrameCount = 0
+            return
+        }
+        val elapsedNs = nowNs - fpsWindowStartNs
+        if (elapsedNs < 0L) {
+            fpsWindowStartNs = nowNs
+            fpsFrameCount = 0
+            return
+        }
+        fpsFrameCount++
+        if (elapsedNs >= FPS_UPDATE_WINDOW_NS) {
+            val fps = (fpsFrameCount.toFloat() * ONE_SECOND_IN_NANO.toFloat()) / elapsedNs.toFloat()
+            val previous = _currentFps.value
+            if (previous == 0f || abs(fps - previous) >= FPS_MIN_DELTA) {
+                _currentFps.value = fps
+            }
+            fpsWindowStartNs = nowNs
+            fpsFrameCount = 0
+        }
+    }
+
+    private fun resetFpsWindow() {
+        fpsWindowStartNs = FPS_WINDOW_UNSET
+        fpsFrameCount = 0
+    }
+
+    private fun resetDiagnosticState() {
+        resetFpsWindow()
+        _currentFps.value = 0f
+        _activeEventGroups.value = emptyList()
+        _activeCounters.value = emptyMap()
+        clearDiagnosticLog()
     }
 
     private suspend fun flushCheckpointsSafely() {
@@ -605,6 +718,10 @@ private const val ONE_MILLISECOND_IN_NANO = 1000000L
 private const val DEFAULT_MIN_PROCESSING_DURATION_NS = ONE_MILLISECOND_IN_NANO
 
 private const val ARGB_8888_BYTES_PER_PIXEL = 4
+
+private const val FPS_WINDOW_UNSET = -1L
+private const val FPS_UPDATE_WINDOW_NS = 250L * ONE_MILLISECOND_IN_NANO
+private const val FPS_MIN_DELTA = 0.2f
 
 /** Tag for logs. */
 private const val TAG = "DetectorEngine"

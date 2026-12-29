@@ -55,6 +55,12 @@ class SettingsRepositoryImplTests {
     private val freezeWatchdogSettingsFlow = MutableStateFlow(FreezeWatchdogSettings())
     private val stepConfirmSettingsFlow = MutableStateFlow(StepConfirmSettings())
     private val safetyGuardSettingsFlow = MutableStateFlow(SafetyGuardSettings())
+    private val menuCollapsedFlow = MutableStateFlow(false)
+    private val miniHudPinnedCounterNameFlow = MutableStateFlow("")
+    private val pinnedScenarioKeysFlow = MutableStateFlow<Set<String>>(emptySet())
+    private val scenarioTagsFlow = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val lastBackupTimestampMsFlow = MutableStateFlow(0L)
+    private val lastBackupSizeBytesFlow = MutableStateFlow(0L)
 
     private val mockDataSource: SettingsDataSource = mockk(relaxed = true)
     private val mockSortDataSource: ScenarioSortSettingsDataSource = mockk()
@@ -76,6 +82,12 @@ class SettingsRepositoryImplTests {
         every { mockDataSource.freezeWatchdogSettings() } returns freezeWatchdogSettingsFlow
         every { mockDataSource.stepConfirmSettings() } returns stepConfirmSettingsFlow
         every { mockDataSource.safetyGuardSettings() } returns safetyGuardSettingsFlow
+        every { mockDataSource.isMenuCollapsed() } returns menuCollapsedFlow
+        every { mockDataSource.miniHudPinnedCounterName() } returns miniHudPinnedCounterNameFlow
+        every { mockDataSource.pinnedScenarioKeys() } returns pinnedScenarioKeysFlow
+        every { mockDataSource.scenarioTags() } returns scenarioTagsFlow
+        every { mockDataSource.lastBackupTimestampMs() } returns lastBackupTimestampMsFlow
+        every { mockDataSource.lastBackupSizeBytes() } returns lastBackupSizeBytesFlow
         every { mockSortDataSource.getSortConfig() } returns emptyFlow()
 
         repository = SettingsRepositoryImpl(
@@ -238,5 +250,51 @@ class SettingsRepositoryImplTests {
         coVerify(exactly = 1) { mockDataSource.setPersistentCounterNames(7L, names) }
         coVerify(exactly = 1) { mockDataSource.saveCounterCheckpoints(7L, values) }
         coVerify(exactly = 1) { mockDataSource.clearCounterCheckpoints(7L) }
+    }
+
+    @Test
+    fun `mini hud settings reflect updates and delegate setters`() = runTest {
+        assertFalse(repository.isMenuCollapsed())
+        assertEquals("", repository.getMiniHudPinnedCounterName())
+
+        menuCollapsedFlow.value = true
+        miniHudPinnedCounterNameFlow.value = "wins"
+
+        assertTrue(repository.isMenuCollapsed())
+        assertTrue(repository.isMenuCollapsedFlow.first())
+        assertEquals("wins", repository.getMiniHudPinnedCounterName())
+        assertEquals("wins", repository.miniHudPinnedCounterNameFlow.first())
+
+        repository.toggleMenuCollapsed()
+        repository.setMenuCollapsed(false)
+        repository.setMiniHudPinnedCounterName("coins")
+
+        coVerify(exactly = 1) { mockDataSource.toggleMenuCollapsed() }
+        coVerify(exactly = 1) { mockDataSource.setMenuCollapsed(false) }
+        coVerify(exactly = 1) { mockDataSource.setMiniHudPinnedCounterName("coins") }
+    }
+
+    @Test
+    fun `scenario pins tags and backup metadata reflect updates and delegate`() = runTest {
+        val pins = setOf("smart/1", "dumb/1")
+        val tags = mapOf("smart/1" to listOf("efootball", "auto"))
+
+        pinnedScenarioKeysFlow.value = pins
+        scenarioTagsFlow.value = tags
+        lastBackupTimestampMsFlow.value = 123_456L
+        lastBackupSizeBytesFlow.value = 8_192L
+
+        assertEquals(pins, repository.pinnedScenarioKeysFlow.first())
+        assertEquals(tags, repository.scenarioTagsFlow.first())
+        assertEquals(123_456L, repository.lastBackupTimestampMsFlow.first())
+        assertEquals(8_192L, repository.lastBackupSizeBytesFlow.first())
+
+        repository.toggleScenarioPinned("smart/1")
+        repository.setScenarioTags("smart/1", listOf("ranked"))
+        repository.recordBackupCompleted(timestampMs = 999L, sizeBytes = 4_096L)
+
+        coVerify(exactly = 1) { mockDataSource.toggleScenarioPinned("smart/1") }
+        coVerify(exactly = 1) { mockDataSource.setScenarioTags("smart/1", listOf("ranked")) }
+        coVerify(exactly = 1) { mockDataSource.recordBackupCompleted(999L, 4_096L) }
     }
 }

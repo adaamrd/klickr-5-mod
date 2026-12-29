@@ -47,6 +47,8 @@ import com.buzbuz.smartautoclicker.core.processing.data.processor.state.Processi
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScalingManager
 import com.buzbuz.smartautoclicker.core.processing.domain.HoldReleaseReason
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListener
+import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.ProcessedConditionResult
 import com.buzbuz.smartautoclicker.core.settings.domain.model.FreezeWatchdogSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
@@ -81,7 +83,7 @@ internal class ScenarioProcessor(
     private val androidExecutor: AndroidActionExecutor,
     thirdPartyRepository: ThirdPartyRepository,
     unblockWorkaroundEnabled: Boolean = false,
-    currentTimeMs: () -> Long = System::currentTimeMillis,
+    private val currentTimeMs: () -> Long = System::currentTimeMillis,
     private val bitmapSupplier: suspend (String, Int, Int) -> Bitmap?,
     private val onStopRequested: () -> Unit,
     private val progressListener: SmartProcessingListener?,
@@ -96,6 +98,7 @@ internal class ScenarioProcessor(
     private val onRequestStop: (() -> Unit)? = null,
     private val latestFrameProvider: (suspend () -> Bitmap?)? = null,
     private val nowMs: () -> Long = SystemClock::uptimeMillis,
+    private val onDiagnosticEntry: ((DiagnosticLogEntry) -> Unit)? = null,
     private val frameDirtyTracker: FrameDirtyTracker = FrameDirtyTracker(),
     @get:VisibleForTesting internal val processingState: ProcessingState = ProcessingState(
         eventGroups = eventGroups,
@@ -133,6 +136,7 @@ internal class ScenarioProcessor(
     private val stepConfirmGuard = StepConfirmGuard()
     private val safetyGuard = SafetyGuard()
     private var hadPendingTimersOrCooldowns: Boolean = false
+    private var processedFrameNumber: Long = 0L
 
     /** True if the most recent [process] call executed an event's actions. */
     var lastPassExecutedAction: Boolean = false
@@ -141,6 +145,33 @@ internal class ScenarioProcessor(
     /** True if the most recent [process] call was skipped by grace pause, watchdog, safety guard, or dirty check. */
     var lastPassSkipped: Boolean = false
         private set
+
+    /** Read-only snapshot of event groups and their enabled states. */
+    fun getEventGroupsSnapshot(): List<LiveEventGroupState> =
+        processingState.getEventGroupsSnapshot()
+
+    /** Returns true if the event group with [groupId] is currently enabled. */
+    fun isEventGroupEnabled(groupId: Long): Boolean =
+        processingState.isGroupEnabled(groupId)
+
+    /** Read-only snapshot of current counter values. */
+    fun getCounterValuesSnapshot(): Map<String, Double> =
+        processingState.snapshot()
+
+    /**
+     * Enables or disables an event group by database [groupId] and marks state dirty if it changed.
+     *
+     * @return true if the group existed and its enabled state changed, false otherwise.
+     */
+    fun setEventGroupEnabled(groupId: Long, enabled: Boolean): Boolean {
+        val identifier = processingState.resolveGroupIdentifier(groupId) ?: return false
+        val wasEnabled = processingState.isGroupEnabled(groupId)
+        if (wasEnabled == enabled) return false
+        if (enabled) processingState.enableGroup(identifier)
+        else processingState.disableGroup(identifier)
+        frameDirtyTracker.markStateDirty()
+        return true
+    }
 
     /** Clears transient watchdog, safety guard, and dirty-frame tracking state. */
     fun resetReliabilityState() {
@@ -249,6 +280,7 @@ internal class ScenarioProcessor(
             }
 
             progressListener?.onEventsListProcessingStarted()
+            processedFrameNumber++
 
             // Set the current screen image
             imageDetector.setScreenBitmap(screenFrame, processingTag)
@@ -327,15 +359,48 @@ internal class ScenarioProcessor(
     }
 
     private suspend fun verifyConditions(event: Event): ConditionsResults {
+        val diagnosticCallback = onDiagnosticEntry
+        val startMs = if (diagnosticCallback != null) nowMs() else 0L
         progressListener?.onEventProcessingStarted(event)
         val results = conditionsVerifier.verifyConditions(event.conditions)
+        val fulfilled = results.fulfilled == true
         progressListener?.onEventProcessingCompleted(
             event = event,
-            fulfilled = results.fulfilled == true,
+            fulfilled = fulfilled,
             results = results.getAllConditionsResults()
         )
+        if (diagnosticCallback != null) {
+            val durationMs = (nowMs() - startMs).coerceAtLeast(0L)
+            diagnosticCallback(buildDiagnosticLogEntry(event, fulfilled, durationMs, results))
+        }
 
         return results
+    }
+
+    private fun buildDiagnosticLogEntry(
+        event: Event,
+        fulfilled: Boolean,
+        durationMs: Long,
+        results: ConditionsResults,
+    ): DiagnosticLogEntry {
+        var bestScreen: ProcessedConditionResult.Screen? = null
+        val allResults = results.getAllConditionsResults()
+        for (i in allResults.indices) {
+            val candidate = allResults[i] as? ProcessedConditionResult.Screen ?: continue
+            if (bestScreen == null || candidate.confidenceRate > bestScreen.confidenceRate) {
+                bestScreen = candidate
+            }
+        }
+        return DiagnosticLogEntry(
+            timestampMs = currentTimeMs(),
+            frameNumber = processedFrameNumber,
+            eventName = event.name,
+            fulfilled = fulfilled,
+            durationMs = durationMs,
+            topConditionName = bestScreen?.condition?.name.orEmpty(),
+            confidence = bestScreen?.confidenceRate ?: 0.0,
+            threshold = bestScreen?.condition?.threshold ?: 0,
+        )
     }
 
     /**

@@ -103,6 +103,30 @@ internal class SettingsRepositoryImpl @Inject constructor(
         .stateIn(coroutineScope, SharingStarted.Eagerly, SettingsDataSource.defaultSafetyGuardSettings)
     override val safetyGuardSettingsFlow: Flow<SafetyGuardSettings> = _safetyGuardSettingsFlow
 
+    private val _isMenuCollapsedFlow: StateFlow<Boolean> = dataSource.isMenuCollapsed()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, false)
+    override val isMenuCollapsedFlow: Flow<Boolean> = _isMenuCollapsedFlow
+
+    private val _miniHudPinnedCounterNameFlow: StateFlow<String> = dataSource.miniHudPinnedCounterName()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, "")
+    override val miniHudPinnedCounterNameFlow: Flow<String> = _miniHudPinnedCounterNameFlow
+
+    private val _pinnedScenarioKeysFlow: StateFlow<Set<String>> = dataSource.pinnedScenarioKeys()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, emptySet())
+    override val pinnedScenarioKeysFlow: Flow<Set<String>> = _pinnedScenarioKeysFlow
+
+    private val _scenarioTagsFlow: StateFlow<Map<String, List<String>>> = dataSource.scenarioTags()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, emptyMap())
+    override val scenarioTagsFlow: Flow<Map<String, List<String>>> = _scenarioTagsFlow
+
+    private val _lastBackupTimestampMsFlow: StateFlow<Long> = dataSource.lastBackupTimestampMs()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, 0L)
+    override val lastBackupTimestampMsFlow: Flow<Long> = _lastBackupTimestampMsFlow
+
+    private val _lastBackupSizeBytesFlow: StateFlow<Long> = dataSource.lastBackupSizeBytes()
+        .stateIn(coroutineScope, SharingStarted.Eagerly, 0L)
+    override val lastBackupSizeBytesFlow: Flow<Long> = _lastBackupSizeBytesFlow
+
     override val proGraceReminderDismissedAtMs: Flow<Long> = dataSource.proGraceReminderDismissedAt()
 
     override val scenarioSortSettings: Flow<ScenarioSortSettings> = scenarioSortSettingsDatasource.getSortConfig()
@@ -249,6 +273,49 @@ internal class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun clearCounterCheckpoints(scenarioId: Long) {
         dataSource.clearCounterCheckpoints(scenarioId)
+    }
+
+
+    override fun isMenuCollapsed(): Boolean =
+        _isMenuCollapsedFlow.value
+
+    override fun toggleMenuCollapsed() {
+        coroutineScope.launch {
+            dataSource.toggleMenuCollapsed()
+        }
+    }
+
+    override fun setMenuCollapsed(collapsed: Boolean) {
+        coroutineScope.launch {
+            dataSource.setMenuCollapsed(collapsed)
+        }
+    }
+
+    override fun getMiniHudPinnedCounterName(): String =
+        _miniHudPinnedCounterNameFlow.value
+
+    override fun setMiniHudPinnedCounterName(name: String) {
+        coroutineScope.launch {
+            dataSource.setMiniHudPinnedCounterName(name)
+        }
+    }
+
+    override fun toggleScenarioPinned(scenarioKey: String) {
+        coroutineScope.launch {
+            dataSource.toggleScenarioPinned(scenarioKey)
+        }
+    }
+
+    override fun setScenarioTags(scenarioKey: String, tags: List<String>) {
+        coroutineScope.launch {
+            dataSource.setScenarioTags(scenarioKey, tags)
+        }
+    }
+
+    override fun recordBackupCompleted(timestampMs: Long, sizeBytes: Long) {
+        coroutineScope.launch {
+            dataSource.recordBackupCompleted(timestampMs, sizeBytes)
+        }
     }
 
 

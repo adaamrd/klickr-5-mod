@@ -20,6 +20,7 @@ import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.base.interfaces.sortedByPriority
 import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventGroup
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 
 
 interface IEventsState {
@@ -28,6 +29,9 @@ interface IEventsState {
     fun areAllEventsDisabled(): Boolean
 
     fun getEvents(): Collection<Event>
+    fun getEventGroupsSnapshot(): List<LiveEventGroupState>
+    fun getEnabledGroupIds(): Set<Long>
+    fun isGroupEnabled(groupId: Long): Boolean
 
     fun enableAll()
     fun enableEvent(eventId: Identifier)
@@ -72,6 +76,11 @@ internal class EventsState(
             put(group.id, group)
         }
     }
+    private val groupsByDatabaseId: Map<Long, EventGroup> = buildMap {
+        eventGroups.forEach { group ->
+            put(group.id.databaseId, group)
+        }
+    }
 
     private val enabledEventsIds: MutableSet<Identifier> = mutableSetOf()
     private val eventsMap: Map<Identifier, Event> = buildMap {
@@ -105,6 +114,29 @@ internal class EventsState(
 
     override fun getEvents(): Collection<Event> =
         orderedEventList
+
+    override fun getEventGroupsSnapshot(): List<LiveEventGroupState> =
+        orderedGroupList.map { group ->
+            LiveEventGroupState(
+                id = group.id.databaseId,
+                name = group.name,
+                eventCount = group.events.size,
+                isEnabled = enabledGroupsIds.contains(group.id),
+            )
+        }
+
+    override fun getEnabledGroupIds(): Set<Long> =
+        buildSet {
+            enabledGroupsIds.forEach { id -> add(id.databaseId) }
+        }
+
+    override fun isGroupEnabled(groupId: Long): Boolean {
+        val group = groupsByDatabaseId[groupId] ?: return false
+        return enabledGroupsIds.contains(group.id)
+    }
+
+    internal fun resolveGroupIdentifier(groupId: Long): Identifier? =
+        groupsByDatabaseId[groupId]?.id
 
     override fun enableGroup(groupId: Identifier) {
         if (enabledGroupsIds.contains(groupId)) return

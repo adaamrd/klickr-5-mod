@@ -25,6 +25,8 @@ import com.buzbuz.smartautoclicker.core.domain.model.condition.ScreenCondition
 import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
+import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration
@@ -44,6 +46,23 @@ interface SmartProcessingRepository : Dumpable {
     /** State of the scenario processing.*/
     val detectionState: Flow<DetectionState>
 
+    /** Current detection loop cadence in frames per second (0 when stopped). */
+    val currentFps: StateFlow<Float>
+
+    /** Runtime snapshot of event groups and their enabled state for the active session. */
+    val activeEventGroups: StateFlow<List<LiveEventGroupState>>
+
+    /** Runtime snapshot of counter values for the active session. */
+    val activeCounters: StateFlow<Map<String, Double>>
+
+    /** Bounded newest-first ring buffer of recent event evaluation entries (empty when stopped). */
+    val diagnosticLog: StateFlow<List<DiagnosticLogEntry>>
+
+    /** Toggle an event group live on the processing thread for the active session. */
+    fun setEventGroupEnabled(groupId: Long, enabled: Boolean)
+
+    /** Clear all entries in [diagnosticLog]. */
+    fun clearDiagnosticLog()
 
     /** @return true if the processing is currently running ([DetectionState.DETECTING]), false if not. */
     fun isRunning(): Boolean

@@ -107,6 +107,34 @@ interface SettingsRepository {
     /** Remove all saved checkpoint values for [scenarioId]. */
     suspend fun clearCounterCheckpoints(scenarioId: Long)
 
+    /** Whether the floating overlay menu is collapsed to the Mini-HUD pill. False by default. */
+    val isMenuCollapsedFlow: Flow<Boolean>
+    fun isMenuCollapsed(): Boolean
+    fun toggleMenuCollapsed()
+    fun setMenuCollapsed(collapsed: Boolean)
+
+    /** Name of the counter pinned inside the Mini-HUD pill, or empty string if none. */
+    val miniHudPinnedCounterNameFlow: Flow<String>
+    fun getMiniHudPinnedCounterName(): String
+    fun setMiniHudPinnedCounterName(name: String)
+
+    /** Keys of pinned scenarios formatted as "smart/<dbId>" or "dumb/<dbId>". */
+    val pinnedScenarioKeysFlow: Flow<Set<String>>
+    fun toggleScenarioPinned(scenarioKey: String)
+
+    /** Map of scenario keys ("smart/<dbId>" or "dumb/<dbId>") to normalized tag lists. */
+    val scenarioTagsFlow: Flow<Map<String, List<String>>>
+    fun setScenarioTags(scenarioKey: String, tags: List<String>)
+
+    /** Epoch timestamp in ms of the last completed backup export. 0 if never. */
+    val lastBackupTimestampMsFlow: Flow<Long>
+
+    /** Size in bytes of the last completed backup export. 0 if never. */
+    val lastBackupSizeBytesFlow: Flow<Long>
+
+    /** Record metadata for a completed backup export. Negative values are clamped to 0. */
+    fun recordBackupCompleted(timestampMs: Long, sizeBytes: Long)
+
     /** Time when the user dismissed the reminder of the Pro purchase grace period, in epoch ms. 0 if never. */
     val proGraceReminderDismissedAtMs: Flow<Long>
     fun setProGraceReminderDismissedAt(timeMs: Long)

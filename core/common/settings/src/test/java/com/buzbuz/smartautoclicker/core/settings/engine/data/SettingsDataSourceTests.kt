@@ -268,6 +268,116 @@ class SettingsDataSourceTests {
         )
     }
 
+    @Test
+    fun menuCollapsed_defaultFalseToggleAndSet() = runTest {
+        assertFalse(dataSource.isMenuCollapsed().first())
+
+        dataSource.toggleMenuCollapsed()
+        assertTrue(dataSource.isMenuCollapsed().first())
+
+        dataSource.toggleMenuCollapsed()
+        assertFalse(dataSource.isMenuCollapsed().first())
+
+        dataSource.setMenuCollapsed(true)
+        assertTrue(dataSource.isMenuCollapsed().first())
+
+        dataSource.setMenuCollapsed(false)
+        assertFalse(dataSource.isMenuCollapsed().first())
+    }
+
+    @Test
+    fun miniHudPinnedCounter_defaultEmptyRoundTripAndClear() = runTest {
+        assertEquals("", dataSource.miniHudPinnedCounterName().first())
+
+        dataSource.setMiniHudPinnedCounterName("coins_spent")
+        assertEquals("coins_spent", dataSource.miniHudPinnedCounterName().first())
+
+        dataSource.setMiniHudPinnedCounterName("   ")
+        assertEquals("", dataSource.miniHudPinnedCounterName().first())
+    }
+
+    @Test
+    fun pinnedScenarioKeys_keyedSeparatelyAndToggleOff() = runTest {
+        assertTrue(dataSource.pinnedScenarioKeys().first().isEmpty())
+
+        dataSource.toggleScenarioPinned("smart/7")
+        dataSource.toggleScenarioPinned("dumb/7")
+        dataSource.toggleScenarioPinned("   ")
+        assertEquals(setOf("smart/7", "dumb/7"), dataSource.pinnedScenarioKeys().first())
+
+        dataSource.toggleScenarioPinned("smart/7")
+        assertEquals(setOf("dumb/7"), dataSource.pinnedScenarioKeys().first())
+
+        dataSource.toggleScenarioPinned("dumb/7")
+        assertTrue(dataSource.pinnedScenarioKeys().first().isEmpty())
+    }
+
+    @Test
+    fun scenarioTags_roundTripSpecialCharsNormalizeAndClear() = runTest {
+        assertTrue(dataSource.scenarioTags().first().isEmpty())
+
+        dataSource.setScenarioTags(
+            scenarioKey = "smart/7",
+            tags = listOf("  efootball  ", "", "   ", "coin=guard,v1", "efootball", "line1\nline2 + 100% ✓"),
+        )
+        dataSource.setScenarioTags(
+            scenarioKey = "dumb/7",
+            tags = listOf("daily"),
+        )
+        assertEquals(
+            mapOf(
+                "smart/7" to listOf("efootball", "coin=guard,v1", "line1\nline2 + 100% ✓"),
+                "dumb/7" to listOf("daily"),
+            ),
+            dataSource.scenarioTags().first(),
+        )
+
+        // Blank/empty list removes only that key.
+        dataSource.setScenarioTags(scenarioKey = "smart/7", tags = listOf(" ", ""))
+        assertEquals(mapOf("dumb/7" to listOf("daily")), dataSource.scenarioTags().first())
+
+        dataSource.setScenarioTags(scenarioKey = "dumb/7", tags = emptyList())
+        assertTrue(dataSource.scenarioTags().first().isEmpty())
+    }
+
+    @Test
+    fun decodeScenarioTags_skipsMalformedLines() {
+        val raw = listOf(
+            "",
+            "missingSeparator",
+            "=orphan",
+            "smart%2F1=efootball,farm",
+            "smart%2F2=",
+            "badKey%ZZ=tag",
+            "smart%2F3=bad%ZZ",
+            "extra=a=b",
+            "smart%2F4=a%2Cb%3Dc%0Ad,a%2Cb%3Dc%0Ad,%20",
+            "%20=blankKey",
+        ).joinToString(separator = "\n")
+
+        assertEquals(
+            mapOf(
+                "smart/1" to listOf("efootball", "farm"),
+                "smart/4" to listOf("a,b=c\nd"),
+            ),
+            SettingsDataSource.decodeScenarioTags(raw),
+        )
+    }
+
+    @Test
+    fun backupMetadata_defaultsZeroRoundTripAndClampsNegatives() = runTest {
+        assertEquals(0L, dataSource.lastBackupTimestampMs().first())
+        assertEquals(0L, dataSource.lastBackupSizeBytes().first())
+
+        dataSource.recordBackupCompleted(timestampMs = 1_700_000_000_000L, sizeBytes = 42_000L)
+        assertEquals(1_700_000_000_000L, dataSource.lastBackupTimestampMs().first())
+        assertEquals(42_000L, dataSource.lastBackupSizeBytes().first())
+
+        dataSource.recordBackupCompleted(timestampMs = -10L, sizeBytes = -5L)
+        assertEquals(0L, dataSource.lastBackupTimestampMs().first())
+        assertEquals(0L, dataSource.lastBackupSizeBytes().first())
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     @Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])
@@ -301,6 +411,12 @@ class SettingsDataSourceTests {
         every { mockDataSource.freezeWatchdogSettings() } returns emptyFlow()
         every { mockDataSource.stepConfirmSettings() } returns emptyFlow()
         every { mockDataSource.safetyGuardSettings() } returns emptyFlow()
+        every { mockDataSource.isMenuCollapsed() } returns emptyFlow()
+        every { mockDataSource.miniHudPinnedCounterName() } returns emptyFlow()
+        every { mockDataSource.pinnedScenarioKeys() } returns emptyFlow()
+        every { mockDataSource.scenarioTags() } returns emptyFlow()
+        every { mockDataSource.lastBackupTimestampMs() } returns emptyFlow()
+        every { mockDataSource.lastBackupSizeBytes() } returns emptyFlow()
         return mockDataSource
     }
 }

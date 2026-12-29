@@ -18,6 +18,7 @@ package com.buzbuz.smartautoclicker.core.processing.data.processor.state
 
 import android.content.Context
 
+import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.common.intents.thirdparty.ThirdPartyRepository
 import com.buzbuz.smartautoclicker.core.domain.model.condition.TriggerCondition
 import com.buzbuz.smartautoclicker.core.domain.model.counter.Counter
@@ -67,6 +68,9 @@ internal class ProcessingState(
         broadcastsState.onProcessingStopped()
         timersState.onProcessingStopped()
     }
+
+    fun resolveGroupIdentifier(groupId: Long): Identifier? =
+        eventsState.resolveGroupIdentifier(groupId)
 
     private fun onEventEnabled(event: Event) {
         event.conditions.forEach { condition ->

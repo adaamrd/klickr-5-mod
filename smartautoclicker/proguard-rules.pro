@@ -82,3 +82,6 @@
 -dontwarn javax.naming.**
 
 -keep class com.buzbuz.smartautoclicker.core.common.adb.auth.wireless.AdbPairingNotificationReceiver { *; }
+
+# Phase 7 AI Agent ADB control receiver (S7.3)
+-keep class com.buzbuz.smartautoclicker.aiagent.AdbControlReceiver { *; }

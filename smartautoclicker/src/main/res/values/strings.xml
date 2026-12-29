@@ -41,4 +41,25 @@
     <string name="dialog_message_discard_changes_scenario_switch">The scenario being edited has unsaved changes. They will be lost if you open the scenario list.</string>
     <string name="dialog_button_discard">Discard</string>
 
+    <!-- Phase 7 AI Agent floating overlay (S7.3) -->
+    <string name="ai_agent_overlay_title" translatable="false">AI Agent</string>
+    <string name="ai_agent_overlay_stop" translatable="false">STOP</string>
+    <string name="ai_agent_overlay_emergency_stop" translatable="false">Emergency Stop</string>
+    <string name="ai_agent_overlay_collapse" translatable="false">Collapse</string>
+    <string name="ai_agent_overlay_close" translatable="false">Close</string>
+    <string name="ai_agent_overlay_goal_hint" translatable="false">Enter goal for AI agent…</string>
+    <string name="ai_agent_overlay_run_live" translatable="false">Run Live Agent</string>
+    <string name="ai_agent_overlay_copy_prompt" translatable="false">Copy SoM Prompt</string>
+    <string name="ai_agent_overlay_routines_header" translatable="false">Offline Routines</string>
+    <string name="ai_agent_overlay_no_routines" translatable="false">No saved offline routines yet.</string>
+    <string name="ai_agent_overlay_goal_required" translatable="false">Enter a goal first.</string>
+    <string name="ai_agent_overlay_prompt_copied" translatable="false">SoM prompt copied to clipboard.</string>
+    <string name="ai_agent_overlay_status_idle" translatable="false">AI · Idle</string>
+    <string name="ai_agent_overlay_status_agent_step" translatable="false">Agent %1$d/%2$d</string>
+    <string name="ai_agent_overlay_status_routine_step" translatable="false">Routine %1$d/%2$d</string>
+    <string name="ai_agent_overlay_status_completed" translatable="false">AI · Done</string>
+    <string name="ai_agent_overlay_status_stopped" translatable="false">AI · Stopped</string>
+    <string name="ai_agent_overlay_status_failed" translatable="false">AI · Failed</string>
+    <string name="ai_agent_overlay_default_goal" translatable="false">Automate the current screen</string>
+
 </resources>

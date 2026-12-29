@@ -64,6 +64,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import org.json.JSONObject
+
 class LocalService(
     private val context: Context,
     private val overlayWindowsController: OverlayWindowsController,
@@ -133,6 +135,7 @@ class LocalService(
     )
 
     /** True if the overlay is started, false if not. */
+    @Volatile
     internal var isStarted: Boolean = false
         private set
 
@@ -338,6 +341,35 @@ class LocalService(
 
     private fun pause() {
         scenarioSwitcher.pause()
+    }
+
+    internal fun playFromBridge() {
+        serviceScope.launch {
+            if (!isStarted) return@launch
+            play()
+        }
+    }
+
+    internal fun pauseFromBridge() {
+        serviceScope.launch {
+            if (!isStarted) return@launch
+            pause()
+        }
+    }
+
+    internal fun getBridgeStatusJson(): String {
+        val started = isStarted
+        val smartLoaded = started && isSmartLoaded
+        val running = started && if (smartLoaded) {
+            smartProcessingRepository.isRunning()
+        } else {
+            dumbEngine.isRunning.value
+        }
+        return JSONObject()
+            .put("serviceStarted", started)
+            .put("isSmartLoaded", smartLoaded)
+            .put("isRunning", running)
+            .toString()
     }
 
     private fun showScenarios() {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <string name="accessibility_service_description">يحتاج هذا التطبيق إلى هذه الخدمة لتنفيذ النقرات التي أنشأتها في التطبيقات الأخرى عند اكتشاف الشروط.\n\nلا يجمع هذا التطبيق أي بيانات. لا تتردد في زيارة صفحتنا على GitHub، فالشيفرة مفتوحة المصدر!</string>
 
@@ -33,5 +33,26 @@
     <string name="dialog_title_discard_changes">تجاهل التغييرات؟</string>
     <string name="dialog_message_discard_changes_scenario_switch">السيناريو قيد التعديل يحتوي على تغييرات غير محفوظة. ستُفقد إذا فتحت قائمة السيناريوهات.</string>
     <string name="dialog_button_discard">تجاهل</string>
+
+    <!-- Phase 7 AI Agent floating overlay (S7.3) -->
+    <string name="ai_agent_overlay_title" tools:ignore="ExtraTranslation">الوكيل الذكي</string>
+    <string name="ai_agent_overlay_stop" tools:ignore="ExtraTranslation">إيقاف</string>
+    <string name="ai_agent_overlay_emergency_stop" tools:ignore="ExtraTranslation">إيقاف طارئ</string>
+    <string name="ai_agent_overlay_collapse" tools:ignore="ExtraTranslation">طي</string>
+    <string name="ai_agent_overlay_close" tools:ignore="ExtraTranslation">إغلاق</string>
+    <string name="ai_agent_overlay_goal_hint" tools:ignore="ExtraTranslation">أدخل هدف الوكيل الذكي…</string>
+    <string name="ai_agent_overlay_run_live" tools:ignore="ExtraTranslation">تشغيل الوكيل المباشر</string>
+    <string name="ai_agent_overlay_copy_prompt" tools:ignore="ExtraTranslation">نسخ مطالبة SoM</string>
+    <string name="ai_agent_overlay_routines_header" tools:ignore="ExtraTranslation">الإجراءات دون إنترنت</string>
+    <string name="ai_agent_overlay_no_routines" tools:ignore="ExtraTranslation">لا توجد إجراءات محفوظة بعد.</string>
+    <string name="ai_agent_overlay_goal_required" tools:ignore="ExtraTranslation">أدخل الهدف أولًا.</string>
+    <string name="ai_agent_overlay_prompt_copied" tools:ignore="ExtraTranslation">تم نسخ مطالبة SoM إلى الحافظة.</string>
+    <string name="ai_agent_overlay_status_idle" tools:ignore="ExtraTranslation">الوكيل · خامل</string>
+    <string name="ai_agent_overlay_status_agent_step" tools:ignore="ExtraTranslation">الوكيل %1$d/%2$d</string>
+    <string name="ai_agent_overlay_status_routine_step" tools:ignore="ExtraTranslation">إجراء %1$d/%2$d</string>
+    <string name="ai_agent_overlay_status_completed" tools:ignore="ExtraTranslation">الوكيل · مكتمل</string>
+    <string name="ai_agent_overlay_status_stopped" tools:ignore="ExtraTranslation">الوكيل · متوقف</string>
+    <string name="ai_agent_overlay_status_failed" tools:ignore="ExtraTranslation">الوكيل · فشل</string>
+    <string name="ai_agent_overlay_default_goal" tools:ignore="ExtraTranslation">أتمتة الشاشة الحالية</string>
 
 </resources>

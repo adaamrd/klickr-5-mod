@@ -59,10 +59,26 @@ import com.buzbuz.smartautoclicker.core.dumb.engine.DumbEngine
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingRepository
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.smart.debugging.domain.DebuggingRepository
+import com.buzbuz.smartautoclicker.aiagent.AgentOverlayManager
+import com.buzbuz.smartautoclicker.aiagent.ServiceAgentDeviceController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentConfigStore
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.AgentServiceBridge
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.LiveAiAgentController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.LoopbackBridgeController
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.OfflineUiRoutineEngine
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.SetOfMarkRenderer
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.SilentScreenshotCapture
+import com.buzbuz.smartautoclicker.core.common.aiagent.domain.UiTreeSnapshotter
 import com.buzbuz.smartautoclicker.localservice.LocalService
 import com.buzbuz.smartautoclicker.localservice.projection.MediaProjectionConsentRequester
 
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.FileDescriptor
 import java.io.PrintWriter
 import javax.inject.Inject
@@ -108,8 +124,18 @@ class SmartAutoClickerService : AccessibilityService() {
     @Inject lateinit var debuggingRepository: DebuggingRepository
     @Inject lateinit var tutorialRepository: TutorialRepository
     @Inject lateinit var activityLifecycleTracker: ActivityLifecycleTracker
+    @Inject lateinit var agentServiceBridge: AgentServiceBridge
+    @Inject lateinit var silentScreenshotCapture: SilentScreenshotCapture
+    @Inject lateinit var uiTreeSnapshotter: UiTreeSnapshotter
+    @Inject lateinit var setOfMarkRenderer: SetOfMarkRenderer
+    @Inject lateinit var loopbackBridgeController: LoopbackBridgeController
+    @Inject lateinit var liveAiAgentController: LiveAiAgentController
+    @Inject lateinit var offlineUiRoutineEngine: OfflineUiRoutineEngine
+    @Inject lateinit var agentConfigStore: AgentConfigStore
+    @Inject lateinit var agentOverlayManager: AgentOverlayManager
 
     private var isUnbinding: Boolean = false
+    private var aiAgentScope: CoroutineScope? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -117,6 +143,34 @@ class SmartAutoClickerService : AccessibilityService() {
 
         qualityMetricsMonitor.onServiceConnected()
         actionExecutor.init(this)
+        agentOverlayManager.attachService(this)
+        agentServiceBridge.attach(
+            ServiceAgentDeviceController(
+                service = this,
+                silentScreenshotCapture = silentScreenshotCapture,
+                uiTreeSnapshotter = uiTreeSnapshotter,
+                setOfMarkRenderer = setOfMarkRenderer,
+                actionExecutor = actionExecutor,
+                displayConfigManager = displayConfigManager,
+                localServiceConnection = localServiceConnection,
+            )
+        )
+
+        aiAgentScope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        aiAgentScope = scope
+        scope.launch {
+            try {
+                val config = agentConfigStore.getConfig()
+                if (config.bridgeEnabled) {
+                    loopbackBridgeController.start(config.bridgePort)
+                }
+            } catch (cancelEx: CancellationException) {
+                throw cancelEx
+            } catch (_: Throwable) {
+                // Keep service startup resilient if optional bridge cannot bind.
+            }
+        }
 
         tileRepository.setTileActionHandler(
             object : QSTileActionHandler {
@@ -165,6 +219,15 @@ class SmartAutoClickerService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         isUnbinding = true
+        aiAgentScope?.cancel()
+        aiAgentScope = null
+        liveAiAgentController.stop("Service unbound")
+        offlineUiRoutineEngine.stop("Service unbound")
+        loopbackBridgeController.stop()
+        silentScreenshotCapture.clearCache()
+        agentOverlayManager.detachService()
+        agentServiceBridge.detach()
+
         localServiceConnection.getLocalService()?.apply {
             stopScenario()
             release()
@@ -271,6 +334,12 @@ class SmartAutoClickerService : AccessibilityService() {
         writer.append("* SmartAutoClickerService:").println()
         writer.append(Dumpable.DUMP_DISPLAY_TAB)
             .append("- isStarted=").append("${localServiceConnection.isServiceStarted()}; ")
+            .println()
+        writer.append("* AiAgent:").println()
+        writer.append(Dumpable.DUMP_DISPLAY_TAB)
+            .append("- attached=").append("${agentServiceBridge.isAttached.value}; ")
+            .append("bridgeRunning=").append("${loopbackBridgeController.isRunning.value}; ")
+            .append("boundPort=").append("${loopbackBridgeController.boundPort.value ?: "none"}")
             .println()
 
         displayConfigManager.dump(writer)

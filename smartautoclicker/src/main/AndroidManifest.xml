@@ -37,12 +37,15 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Needed for Watchdog / SafetyGuard high-importance vibration alerts. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Needed for optional BYOK AI providers and local loopback bridge. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name="${smartAutoClickerApplication}"
         android:allowBackup="false"
         android:icon="@mipmap/ic_smart_auto_clicker"
         android:label="${appName}"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_smart_auto_clicker_round"
         android:supportsRtl="true"
         android:theme="@style/DsAppTheme"
@@ -84,6 +87,15 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+
+        <receiver
+            android:name=".aiagent.AdbControlReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.buzbuz.smartautoclicker.ACTION_AGENT_CONTROL" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

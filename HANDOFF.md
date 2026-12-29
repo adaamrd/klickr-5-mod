@@ -455,3 +455,46 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
 - **Next Step (Mode A):**
   - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and run `static_gate.py --mode strict --cpp-unlocked --apk`.
 
+---
+
+## 14. S5 Audit Polish, Cold-Start Race & Post-Phase-4 Verification (`2026-12-29`)
+
+- **Branch:** `mod-5.0.0-beta01` (base `f8b89e8`)
+- **Fixes Applied (`fix(accessibility,settings): harden cold-start reconnect, cooldown, and S5 polish`):**
+  1. **Cooldown placement & post-grant retry:** Moved `lastCycleTimestampMs = now` in `AutoAccessibilityEnabler.kt` to after `if (!wroteRemoved) return@withLock ...` so failed removal writes or `SecurityException` never consume the 10s cycle cooldown; passed `cooldownMs = 0L` on retries after silent Shizuku / Wireless ADB grants in `ScenarioViewModel.kt`; added regression tests in `AutoAccessibilityEnablerTest`.
+  2. **Cold-start DataStore race:** Added `suspend fun awaitAutoAccessibilityEnabled(): Boolean` and `suspend fun awaitAutoGrantWirelessBackupEnabled(): Boolean` on `SettingsRepository`, implemented in `SettingsRepositoryImpl` via `dataSource.isAutoAccessibilityEnabled().first()` and `dataSource.isAutoGrantWirelessBackupEnabled().first()` (bypassing `SharingStarted.Eagerly` `StateFlow` `false` defaults). Confirmed no non-MockK `SettingsRepository` fakes exist in the repo. Updated `ScenarioViewModel.autoReconnectAccessibilityIfNeeded()` (launching coroutine first, checking `awaitAutoAccessibilityEnabled()`, re-checking `serviceConnection.isServiceStarted()` after suspend, and using `awaitAutoGrantWirelessBackupEnabled()`) and `QSTileLauncherViewModel.startPermissionFlow()`. Added cold-start tests in `SettingsRepositoryImplTests` and `ScenarioViewModelTest`.
+  3. **Minor S5 polish:**
+     - `QSTileLauncherViewModel.kt`: guarded `if (activity.isFinishing || activity.isDestroyed) return@launch` before `requestServicePermissions(...)`; stubbed `isFinishing`/`isDestroyed` in `QSTileLauncherViewModelTest` and added finishing/destroyed regression tests.
+     - `SettingsUiState.kt`, `SettingsViewModel.kt`, `SettingsScreen.kt`: added `isReconnecting: Boolean = false` toggled in `try/finally` inside `reconnectAccessibilityNow()`, wired to `loading = state.isReconnecting` on the `Reconnect Now` `OutlinedLoadableButton`, with `CompletableDeferred` assertions in `SettingsViewModelTest`.
+     - `SettingsViewModel.kt`: gated single `WRITE_SECURE_SETTINGS` Shizuku grant auto-reconnect on `settingsRepository.isAutoAccessibilityEnabled()` (matching `handlePrivilegeGrantResult`), updating `SettingsViewModelTest` for both `false` and `true`.
+     - `SettingsScreen.kt`: updated `LanguageSelectorField` so tapping `System default` still calls `AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())` when `!appLocales.isEmpty` (e.g. a 3rd locale chosen in Android settings).
+     - `feature/launcher/src/main/res/values-ar/strings.xml`: changed `title_mini_hud_settings` from `اللوحة المصغرة` to `Mini-HUD` (preserving `tools:ignore="ExtraTranslation"`).
+- **Extra Focused Audit (`bc98a4e..HEAD` + `SmartAutoClickerService`, `ShizukuPrivilegeGranterImpl`, `WirelessAdbPrivilegeGranterImpl`, `SettingsScreen`, `SettingsViewModel`):**
+  - **Proven Critical/High/Medium defects:** None remaining (`0` additional code commits needed).
+  - **Verified clean:** `0` `::` callable references in `data class` constructors; `ShizukuProvider` + `<queries>` intact in `core/common/adb-auth/src/main/AndroidManifest.xml`; `AppLocalesMetadataHolderService` (`enabled="false"`, `exported="false"`, `autoStoreLocales="true"`) intact with `ScenarioActivity : AppCompatActivity()`; zero hardcoded user-visible English strings left in `SettingsScreen.kt` / `SettingsViewModel.kt` (excluding `SettingsPreview` and `"0"` in `formatCounterValue`); `grantViaShizuku` and `onAdbGrantCommandClicked` double-tap guards and `try/finally` intact; `ConditionsVerifier` OCR cache handles wall-clock rollback cleanly.
+  - **Minor observations (deferred — no scope creep):**
+    - `AdbCommandsCard` raw command text (`SettingsScreen.kt:1307-1314`): inside the collapsed-by-default raw command expander, `Modifier.horizontalScroll(rememberScrollState())` inherits `LayoutDirection.Rtl` in Arabic, anchoring offset `0` at the right edge (`...WRITE_SECURE_SETTINGS`) until scrolled left; wrapping in `LocalLayoutDirection provides LayoutDirection.Ltr` is a small future UI polish (`:feature:launcher` currently has no Compose UI test harness).
+    - `AdbCommandsCard` action button labels (`SettingsScreen.kt:1244-1256`): `"منح WRITE_SECURE_SETTINGS"` beside `"اضغط للمنح"` / `"غير ممنوح"` may ellipsize cleanly on narrow ~360dp portrait displays (`maxLines = 1, overflow = TextOverflow.Ellipsis`).
+    - `LanguageSelectorField` (`SettingsScreen.kt:1408`): `language?.lowercase()` uses the default locale instead of `Locale.ROOT` (benign for `"ar"`/`"en"`).
+    - `SettingsViewModel.pairAndGrantWireless()` / `grantWirelessAlreadyPaired()`: no ViewModel-level job guard, though serialized by `WirelessAdbPrivilegeGranterImpl.operationMutex` and disabled in UI while busy.
+    - `SettingsViewModel.handlePrivilegeGrantResult()` / `onAdbGrantCommandClicked()` read sync `isAutoAccessibilityEnabled()` (already loaded once `SettingsScreen` is rendered and tapped).
+    - `HYPEROS_SECURITY_GUIDANCE` and `adb-auth` internal English status/error messages remain English (intentionally untouched to preserve existing `adb-auth`/`permissions` unit test assertions).
+    - Pre-existing Phase 4 informational C++ notes in §11 remain untouched (`core/smart/detection/**` not edited).
+- **Verification Gates (`f8b89e8..HEAD`, Mode A — no keystore/Drive, no `assembleFDroidRelease`, `-PabiFilters=arm64-v8a`):**
+  - `python3 scripts/static_gate.py --mode strict --cpp-unlocked`: exit `0`, `RESULT: PASS`.
+  - XML validation (`feature/launcher` EN/AR `strings.xml` + `adb-auth` & `smartautoclicker` manifests): exit `0`, `PASS` (`212` EN / `212` AR, `0` duplicates, `0` placeholder mismatches, `AR title_mini_hud_settings='Mini-HUD'` with `tools:ignore="ExtraTranslation"`, `EN` with `translatable="false"`).
+  - `:smartautoclicker:generateFDroidDebugLocaleConfig`: exit `0`, `BUILD SUCCESSFUL in 36s` (no C++ build triggered); verified `smartautoclicker/build/generated/res/localeConfig/fDroid/debug/xml/_generated_res_locale_config.xml` (`android:defaultLocale="en"`, `en`, `ar`, + 10 locales) and `xml-v35/_generated_res_locale_config.xml` (`12` locales).
+  - Compile-first (`compileFDroidDebugKotlin` on `:core:common:permissions`, `:core:common:settings`, `:feature:quick-settings-tile`, `:feature:launcher`, `:smartautoclicker`): exit `0`, `BUILD SUCCESSFUL in 5m 33s`.
+  - Unit tests (`testFDroidDebugUnitTest`): exit `0`, `BUILD SUCCESSFUL in 3m 49s`, **`33` suites / `476` tests / `0` failures / `0` errors / `0` skipped**:
+    - `core/common/permissions`: `8` suites, `87` tests, `0` fail, `0` err, `0` skip
+    - `core/common/settings`: `2` suites, `47` tests, `0` fail, `0` err, `0` skip
+    - `feature/quick-settings-tile`: `2` suites, `55` tests, `0` fail, `0` err, `0` skip
+    - `feature/launcher`: `18` suites, `234` tests, `0` fail, `0` err, `0` skip
+    - `smartautoclicker`: `3` suites, `53` tests, `0` fail, `0` err, `0` skip
+  - Lint (`:feature:launcher:lintFDroidDebug`): exit `0`, `BUILD SUCCESSFUL in 3m 51s`, `0` errors, `0` `MissingTranslation`, `0` `ExtraTranslation`, `3` pre-existing `TrustAllX509TrustManager` warnings.
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429` (including via `plugins.gradle.org` for `build-logic:convention`); used scratch `/tmp/maven-mirror.init.gradle` prepending `https://maven-central.storage-download.googleapis.com/maven2/` before `gradlePluginPortal()` (preserving the implicit portal in `build-logic`) and rewriting `MavenRepo` URLs, then deleted the scratch init script before pushing.
+- **Next Step (Mode A):**
+  - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and run `static_gate.py --mode strict --cpp-unlocked --apk`.
+
+

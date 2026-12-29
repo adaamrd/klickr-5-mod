@@ -136,6 +136,9 @@ class LocalService(
     internal var isStarted: Boolean = false
         private set
 
+    /** True if the current Volume-Down press was consumed to toggle playback. */
+    private var consumedVolumeDown: Boolean = false
+
     private val isSmartLoaded: Boolean
         get() = scenarioSwitcher.loadedScenario is ScenarioRef.Smart
 
@@ -289,6 +292,7 @@ class LocalService(
     private fun cleanUpScenario() {
         startJob = null
         stopJob = null
+        consumedVolumeDown = false
 
         dumbEngine.release()
         overlayBackStack.clear()
@@ -301,6 +305,24 @@ class LocalService(
 
     internal fun onKeyEvent(event: KeyEvent?): Boolean {
         event ?: return false
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.action == KeyEvent.ACTION_UP && consumedVolumeDown) {
+                consumedVolumeDown = false
+                return true
+            }
+            if (isStarted && settingsRepository.isVolumeKeyToggleEnabled() && event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    consumedVolumeDown = true
+                    val currentlyRunning = if (isSmartLoaded) {
+                        smartProcessingRepository.isRunning()
+                    } else {
+                        dumbEngine.isRunning.value
+                    }
+                    if (currentlyRunning) pause() else play()
+                }
+                return true
+            }
+        }
         return overlayWindowsController.onKeyEvent(event)
     }
 

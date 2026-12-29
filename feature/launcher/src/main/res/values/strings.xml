@@ -230,7 +230,7 @@
     <string name="label_safety_guard_counter_name" translatable="false">Watched counter name</string>
     <string name="helper_safety_guard_counter_name" translatable="false">Exact counter name to monitor.</string>
     <string name="label_mini_hud_pinned_counter" translatable="false">Mini-HUD pinned counter</string>
-    <string name="helper_mini_hud_pinned_counter" translatable="false">Exact counter name to display in the collapsed Mini-HUD. Leave blank to hide.</string>
+    <string name="helper_mini_hud_pinned_counter" translatable="false">Exact counter name to display in the collapsed Mini-HUD. Leave blank to show the first active counter.</string>
     <string name="label_safety_guard_max_value" translatable="false">Max counter value</string>
     <string name="helper_safety_guard_max_value" translatable="false">Must be 0 or greater.</string>
     <string name="field_safety_guard_stop_on_cap_title" translatable="false">Stop on cap</string>

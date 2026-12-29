@@ -106,6 +106,17 @@ class SettingsDataSourceTests {
     }
 
     @Test
+    fun autoGrantWirelessBackup_defaultFalseAndToggleTwice() = runTest {
+        assertFalse(dataSource.isAutoGrantWirelessBackupEnabled().first())
+
+        dataSource.toggleAutoGrantWirelessBackup()
+        assertTrue(dataSource.isAutoGrantWirelessBackupEnabled().first())
+
+        dataSource.toggleAutoGrantWirelessBackup()
+        assertFalse(dataSource.isAutoGrantWirelessBackupEnabled().first())
+    }
+
+    @Test
     fun forceEntireScreen_defaultFalseOnApi29() = runTest {
         assertFalse(dataSource.isEntireScreenCaptureForced().first())
     }
@@ -405,6 +416,7 @@ class SettingsDataSourceTests {
         every { mockDataSource.isInputBlockWorkaroundEnabled() } returns emptyFlow()
         every { mockDataSource.showOnLockScreen() } returns emptyFlow()
         every { mockDataSource.isAutoAccessibilityEnabled() } returns emptyFlow()
+        every { mockDataSource.isAutoGrantWirelessBackupEnabled() } returns emptyFlow()
         every { mockDataSource.isAdaptiveFpsEnabled() } returns emptyFlow()
         every { mockDataSource.humanizerProfile() } returns emptyFlow()
         every { mockDataSource.touchGracePauseSettings() } returns emptyFlow()

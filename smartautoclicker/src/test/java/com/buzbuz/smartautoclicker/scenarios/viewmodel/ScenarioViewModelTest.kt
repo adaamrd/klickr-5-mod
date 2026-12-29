@@ -21,8 +21,14 @@ import android.content.Intent
 
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.LocalAccessibilityService
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.LocalAccessibilityServiceConnection
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.HYPEROS_SECURITY_GUIDANCE
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.usecase.RequestServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
@@ -32,10 +38,13 @@ import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.dumb.domain.model.DumbScenario
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +63,8 @@ import org.junit.Test
 class ScenarioViewModelTest {
 
     private val userConsentStateFlow = MutableStateFlow(UserConsentState.UNKNOWN)
+    private val wirelessStateFlow = MutableStateFlow<WirelessPairingState>(WirelessPairingState.Idle)
+    private var fakeNowMs: Long = 100_000L
 
     private val mockRevenueRepository: IRevenueRepository = mockk(relaxed = true)
     private val mockQualityRepository: QualityRepository = mockk(relaxed = true)
@@ -64,18 +75,28 @@ class ScenarioViewModelTest {
     private val mockStartScenario: StartScenarioUseCase = mockk()
     private val mockTutorialRepository: TutorialRepository = mockk()
     private val mockAutoAccessibilityEnabler: AutoAccessibilityEnabler = mockk(relaxed = true)
+    private val mockShizukuGranter: ShizukuPrivilegeGranter = mockk()
+    private val mockWirelessGranter: WirelessAdbPrivilegeGranter = mockk()
 
     private lateinit var viewModel: ScenarioViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        fakeNowMs = 100_000L
+        wirelessStateFlow.value = WirelessPairingState.Idle
 
         every { mockRevenueRepository.userConsentState } returns userConsentStateFlow
         every { mockServiceConnection.getLocalService() } returns mockLocalService
         every { mockServiceConnection.isServiceStarted() } returns false
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } returns false
         every { mockTutorialRepository.isTutorialStarted() } returns false
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.NOT_RUNNING
+        every { mockShizukuGranter.hasPermission() } returns false
+        every { mockWirelessGranter.state } returns wirelessStateFlow
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.AlreadyEnabled
 
         viewModel = ScenarioViewModel(
             revenueRepository = mockRevenueRepository,
@@ -86,7 +107,10 @@ class ScenarioViewModelTest {
             startScenario = mockStartScenario,
             tutorialRepository = mockTutorialRepository,
             autoAccessibilityEnabler = mockAutoAccessibilityEnabler,
+            shizukuGranter = mockShizukuGranter,
+            wirelessGranter = mockWirelessGranter,
         )
+        viewModel.monotonicClockMs = { fakeNowMs }
     }
 
     @After
@@ -170,15 +194,17 @@ class ScenarioViewModelTest {
     }
 
     @Test
-    fun `autoReconnectAccessibilityIfNeeded enables service when toggle is on and service is stopped`() {
+    fun `autoReconnectAccessibilityIfNeeded force-cycles when toggle is on and service is stopped`() {
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
         every { mockServiceConnection.isServiceStarted() } returns false
-        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns AutoAccessibilityEnableResult.Enabled
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.Restarted
 
-        val result = viewModel.autoReconnectAccessibilityIfNeeded()
+        viewModel.autoReconnectAccessibilityIfNeeded()
 
-        assertEquals(AutoAccessibilityEnableResult.Enabled, result)
-        verify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+        coVerify(exactly = 0) { mockShizukuGranter.grantPrivileges() }
+        coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
     }
 
     @Test
@@ -188,7 +214,13 @@ class ScenarioViewModelTest {
 
         viewModel.autoReconnectAccessibilityIfNeeded()
 
-        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 0) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        }
     }
 
     @Test
@@ -198,7 +230,165 @@ class ScenarioViewModelTest {
 
         viewModel.autoReconnectAccessibilityIfNeeded()
 
-        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 0) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded ignores overlapping calls while previous job is active`() {
+        val gate = CompletableDeferred<AutoAccessibilityEnableResult>()
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockServiceConnection.isServiceStarted() } returns false
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } coAnswers { gate.await() }
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+
+        gate.complete(AutoAccessibilityEnableResult.Restarted)
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 2) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded silently grants via Shizuku when READY and retries once`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } returns true
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.READY
+        every { mockShizukuGranter.hasPermission() } returns true
+        coEvery { mockShizukuGranter.grantPrivileges() } returns PrivilegeGrantResult.Success()
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returnsMany listOf(
+            AutoAccessibilityEnableResult.PermissionMissing,
+            AutoAccessibilityEnableResult.Enabled,
+        )
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 1) { mockShizukuGranter.grantPrivileges() }
+        coVerify(exactly = 2) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+        coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded triggers Shizuku fallback on HyperOsSecurityBlocked`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.READY
+        every { mockShizukuGranter.hasPermission() } returns true
+        coEvery { mockShizukuGranter.grantPrivileges() } returns PrivilegeGrantResult.Failed("boom")
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.HyperOsSecurityBlocked(HYPEROS_SECURITY_GUIDANCE)
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 1) { mockShizukuGranter.grantPrivileges() }
+        coVerify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded never triggers Shizuku when PERMISSION_REQUIRED`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.PERMISSION_REQUIRED
+        every { mockShizukuGranter.hasPermission() } returns false
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.PermissionMissing
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 0) { mockShizukuGranter.grantPrivileges() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded respects 60s Shizuku cooldown and does not fall through to wireless`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } returns true
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.READY
+        every { mockShizukuGranter.hasPermission() } returns true
+        coEvery { mockShizukuGranter.grantPrivileges() } returns PrivilegeGrantResult.Failed("temp")
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.PermissionMissing
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        fakeNowMs += 59_999L
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 1) { mockShizukuGranter.grantPrivileges() }
+        coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
+
+        fakeNowMs += 1L
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 2) { mockShizukuGranter.grantPrivileges() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded gates wireless backup on toggle Shizuku state and Idle`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.PermissionMissing
+
+        // Toggle disabled -> skipped.
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } returns false
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.NOT_RUNNING
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
+
+        // Toggle enabled but state not Idle -> skipped.
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } returns true
+        wirelessStateFlow.value = WirelessPairingState.Discovering
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
+
+        // Toggle enabled, Shizuku not READY, state Idle -> fires and retries ensureEnabled on Success.
+        wirelessStateFlow.value = WirelessPairingState.Idle
+        coEvery { mockWirelessGranter.grantWithPairedConnection() } returns PrivilegeGrantResult.Success()
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returnsMany listOf(
+            AutoAccessibilityEnableResult.PermissionMissing,
+            AutoAccessibilityEnableResult.Enabled,
+        )
+        viewModel.autoReconnectAccessibilityIfNeeded()
+
+        coVerify(exactly = 1) { mockWirelessGranter.grantWithPairedConnection() }
+        coVerify(exactly = 4) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+
+        // Respects its own 60s cooldown.
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.PermissionMissing
+        fakeNowMs += 59_999L
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        coVerify(exactly = 1) { mockWirelessGranter.grantWithPairedConnection() }
+
+        fakeNowMs += 1L
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        coVerify(exactly = 2) { mockWirelessGranter.grantWithPairedConnection() }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded skips privilege fallbacks on non-permission outcomes`() {
+        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } returns true
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.READY
+        every { mockShizukuGranter.hasPermission() } returns true
+
+        val outcomes = listOf(
+            AutoAccessibilityEnableResult.Enabled,
+            AutoAccessibilityEnableResult.AlreadyEnabled,
+            AutoAccessibilityEnableResult.Restarted,
+            AutoAccessibilityEnableResult.Failed("transient"),
+        )
+        outcomes.forEach { outcome ->
+            coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns outcome
+            viewModel.autoReconnectAccessibilityIfNeeded()
+        }
+
+        coVerify(exactly = 0) { mockShizukuGranter.grantPrivileges() }
+        coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
     }
 }
 

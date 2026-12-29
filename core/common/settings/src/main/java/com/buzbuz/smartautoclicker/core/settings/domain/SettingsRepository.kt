@@ -62,6 +62,11 @@ interface SettingsRepository {
     fun isAutoAccessibilityEnabled(): Boolean
     fun toggleAutoAccessibility()
 
+    /** Allows silent Wireless ADB auto-grant fallback when Shizuku is unavailable. False by default. */
+    val isAutoGrantWirelessBackupEnabledFlow: Flow<Boolean>
+    fun isAutoGrantWirelessBackupEnabled(): Boolean
+    fun toggleAutoGrantWirelessBackup()
+
     /** Allows adaptive frame rate throttling during detection. True by default. */
     val isAdaptiveFpsEnabledFlow: Flow<Boolean>
     fun isAdaptiveFpsEnabled(): Boolean

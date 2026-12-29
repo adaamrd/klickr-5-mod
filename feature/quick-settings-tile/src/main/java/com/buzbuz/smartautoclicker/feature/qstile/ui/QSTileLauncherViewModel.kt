@@ -37,6 +37,8 @@ import com.buzbuz.smartautoclicker.core.common.qstile.domain.model.TileBinding
 
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +61,8 @@ internal class QSTileLauncherViewModel @Inject constructor(
 
     private val slot: Int? = savedStateHandle.get<Int>(EXTRA_TILE_SLOT)?.takeIf { it > 0 }
 
+    private var permissionFlowJob: Job? = null
+
     private val _uiState: MutableStateFlow<QSTileLauncherUiState> = MutableStateFlow(
         if (slot == null) {
             Log.e(TAG, "Invalid start parameter, finish activity")
@@ -71,19 +75,33 @@ internal class QSTileLauncherViewModel @Inject constructor(
     val uiState: StateFlow<QSTileLauncherUiState> = _uiState.asStateFlow()
 
     fun startPermissionFlow(activity: ComponentActivity) {
-        if (settingsRepository.isAutoAccessibilityEnabled() &&
-            !qsTileRepository.isAccessibilityServiceStarted()
-        ) {
-            val result = autoAccessibilityEnabler.ensureEnabled()
-            Log.i(TAG, "Auto-accessibility reconnect before tile launch: $result")
-        }
+        if (permissionFlowJob?.isActive == true) return
 
-        requestServicePermissions(
-            activity = activity,
-            isServiceRunning = { qsTileRepository.isAccessibilityServiceStarted() },
-            onAllGranted = ::onAllPermissionsGranted,
-            onMandatoryDenied = { _uiState.value = QSTileLauncherUiState.Finished },
-        )
+        permissionFlowJob = viewModelScope.launch {
+            if (settingsRepository.isAutoAccessibilityEnabled() &&
+                !qsTileRepository.isAccessibilityServiceStarted()
+            ) {
+                val result = autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                Log.i(TAG, "Auto-accessibility reconnect before tile launch: $result")
+                awaitAccessibilityServiceReady()
+            }
+
+            requestServicePermissions(
+                activity = activity,
+                isServiceRunning = { qsTileRepository.isAccessibilityServiceStarted() },
+                onAllGranted = ::onAllPermissionsGranted,
+                onMandatoryDenied = { _uiState.value = QSTileLauncherUiState.Finished },
+            )
+        }
+    }
+
+    private suspend fun awaitAccessibilityServiceReady() {
+        var elapsedMs = 0L
+        while (elapsedMs < ACCESSIBILITY_RECONNECT_POLL_TIMEOUT_MS) {
+            if (qsTileRepository.isAccessibilityServiceStarted()) return
+            delay(ACCESSIBILITY_RECONNECT_POLL_INTERVAL_MS)
+            elapsedMs += ACCESSIBILITY_RECONNECT_POLL_INTERVAL_MS
+        }
     }
 
     fun onMediaProjectionRequested() {
@@ -153,4 +171,6 @@ internal class QSTileLauncherViewModel @Inject constructor(
 internal const val EXTRA_TILE_SLOT =
     "com.buzbuz.smartautoclicker.feature.qstile.ui.EXTRA_TILE_SLOT"
 
+private const val ACCESSIBILITY_RECONNECT_POLL_TIMEOUT_MS = 1_500L
+private const val ACCESSIBILITY_RECONNECT_POLL_INTERVAL_MS = 150L
 private const val TAG = "QSTileLauncherViewModel"

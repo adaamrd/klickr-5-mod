@@ -136,6 +136,7 @@ fun SettingsScreen(
         onSwitchClick = viewModel::toggle,
         onPermissionsClick = dropUnlessResumed(block = onPermissionsClick),
         onAutoAccessibilityToggle = viewModel::onAutoAccessibilityToggle,
+        onAutoGrantWirelessBackupToggle = viewModel::onAutoGrantWirelessBackupToggle,
         onReconnectNowClick = viewModel::reconnectAccessibilityNow,
         onCopyCommandClick = { label, command -> context.copyCommandToClipboard(label, command) },
         onShizukuGrantClick = viewModel::grantViaShizuku,
@@ -199,6 +200,7 @@ internal fun Settings(
     modifier: Modifier = Modifier,
     scrollToPro: Boolean = false,
     onAutoAccessibilityToggle: (Boolean) -> Unit = {},
+    onAutoGrantWirelessBackupToggle: () -> Unit = {},
     onReconnectNowClick: () -> Unit = {},
     onCopyCommandClick: (label: String, command: String) -> Unit = { _, _ -> },
     onShizukuGrantClick: () -> Unit = {},
@@ -297,6 +299,7 @@ internal fun Settings(
                 AutoAccessibilitySection(
                     state = uiState.autoAccessibility,
                     onToggle = onAutoAccessibilityToggle,
+                    onAutoGrantWirelessBackupToggle = onAutoGrantWirelessBackupToggle,
                     onReconnectNowClick = onReconnectNowClick,
                     onCopyCommandClick = onCopyCommandClick,
                     onShizukuGrantClick = onShizukuGrantClick,
@@ -379,6 +382,7 @@ internal fun Settings(
 private fun AutoAccessibilitySection(
     state: AutoAccessibilityUiState,
     onToggle: (Boolean) -> Unit,
+    onAutoGrantWirelessBackupToggle: () -> Unit,
     onReconnectNowClick: () -> Unit,
     onCopyCommandClick: (label: String, command: String) -> Unit,
     onShizukuGrantClick: () -> Unit,
@@ -439,6 +443,15 @@ private fun AutoAccessibilitySection(
             description = FieldDescription.Single(stringResource(R.string.field_auto_accessibility_desc)),
             checked = state.isEnabled,
             onCheckedChange = onToggle,
+        )
+
+        HorizontalFieldDivider()
+
+        SwitchField(
+            title = stringResource(R.string.field_auto_grant_wireless_backup_title),
+            description = FieldDescription.Single(stringResource(R.string.field_auto_grant_wireless_backup_desc)),
+            checked = state.isAutoGrantWirelessBackupEnabled,
+            onCheckedChange = { onAutoGrantWirelessBackupToggle() },
         )
 
         OutlinedLoadableButton(

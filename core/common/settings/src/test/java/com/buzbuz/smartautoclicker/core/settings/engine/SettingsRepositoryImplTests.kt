@@ -49,6 +49,7 @@ class SettingsRepositoryImplTests {
     private val showOnLockScreenFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
     private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
+    private val autoGrantWirelessBackupEnabledFlow = MutableStateFlow(false)
     private val adaptiveFpsEnabledFlow = MutableStateFlow(true)
     private val humanizerProfileFlow = MutableStateFlow(HumanizerProfile())
     private val touchGracePauseSettingsFlow = MutableStateFlow(TouchGracePauseSettings())
@@ -76,6 +77,7 @@ class SettingsRepositoryImplTests {
         every { mockDataSource.isInputBlockWorkaroundEnabled() } returns inputBlockWorkaroundFlow
         every { mockDataSource.showOnLockScreen() } returns showOnLockScreenFlow
         every { mockDataSource.isAutoAccessibilityEnabled() } returns autoAccessibilityEnabledFlow
+        every { mockDataSource.isAutoGrantWirelessBackupEnabled() } returns autoGrantWirelessBackupEnabledFlow
         every { mockDataSource.isAdaptiveFpsEnabled() } returns adaptiveFpsEnabledFlow
         every { mockDataSource.humanizerProfile() } returns humanizerProfileFlow
         every { mockDataSource.touchGracePauseSettings() } returns touchGracePauseSettingsFlow
@@ -176,6 +178,18 @@ class SettingsRepositoryImplTests {
         repository.toggleAutoAccessibility()
 
         coVerify(exactly = 1) { mockDataSource.toggleAutoAccessibility() }
+    }
+
+    @Test
+    fun `isAutoGrantWirelessBackupEnabled defaults to false reflects updates and toggles`() = runTest {
+        assertFalse(repository.isAutoGrantWirelessBackupEnabled())
+
+        autoGrantWirelessBackupEnabledFlow.value = true
+        assertTrue(repository.isAutoGrantWirelessBackupEnabled())
+        assertTrue(repository.isAutoGrantWirelessBackupEnabledFlow.first())
+
+        repository.toggleAutoGrantWirelessBackup()
+        coVerify(exactly = 1) { mockDataSource.toggleAutoGrantWirelessBackup() }
     }
 
     @Test

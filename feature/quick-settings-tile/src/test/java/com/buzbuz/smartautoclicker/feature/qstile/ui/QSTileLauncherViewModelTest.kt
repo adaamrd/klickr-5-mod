@@ -23,6 +23,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.SavedStateHandle
 
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.ScenarioStartOptions
+import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnableResult
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.AutoAccessibilityEnabler
 import com.buzbuz.smartautoclicker.core.common.permissions.domain.usecase.RequestServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.core.domain.SmartRepository
@@ -34,18 +35,22 @@ import com.buzbuz.smartautoclicker.core.common.qstile.domain.QSTileRepository
 import com.buzbuz.smartautoclicker.core.common.qstile.domain.model.TileBinding
 
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.slot
 import io.mockk.verify
-import io.mockk.verifyOrder
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
 import org.junit.After
@@ -354,38 +359,122 @@ class QSTileLauncherViewModelTest {
     }
 
     @Test
-    fun `auto accessibility reconnect runs before permission flow when enabled and service stopped`() {
-        every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
-        every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
-        val activity: ComponentActivity = mockk()
+    fun `auto accessibility reconnect runs forceCycle and waits up to 1500ms before permission flow`() =
+        runTest(testDispatcher) {
+            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
+            coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+                AutoAccessibilityEnableResult.Restarted
+            val activity: ComponentActivity = mockk()
 
-        createViewModel().startPermissionFlow(activity)
+            val startTime = testScheduler.currentTime
+            createViewModel().startPermissionFlow(activity)
+            advanceUntilIdle()
 
-        verifyOrder {
-            mockAutoAccessibilityEnabler.ensureEnabled()
-            mockRequestServicePermissions(activity, any(), any(), any())
+            assertEquals(1_500L, testScheduler.currentTime - startTime)
+            coVerifyOrder {
+                mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                mockRequestServicePermissions(activity, any(), any(), any())
+            }
         }
-    }
+
+    @Test
+    fun `auto accessibility reconnect polling exits early when service becomes ready`() =
+        runTest(testDispatcher) {
+            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, false, true)
+            coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+                AutoAccessibilityEnableResult.Restarted
+            val activity: ComponentActivity = mockk()
+
+            val startTime = testScheduler.currentTime
+            createViewModel().startPermissionFlow(activity)
+            advanceUntilIdle()
+
+            assertEquals(150L, testScheduler.currentTime - startTime)
+            coVerifyOrder {
+                mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                mockRequestServicePermissions(activity, any(), any(), any())
+            }
+        }
+
+    @Test
+    fun `auto accessibility reconnect skips delay when service is ready immediately after cycle`() =
+        runTest(testDispatcher) {
+            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, true)
+            coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+                AutoAccessibilityEnableResult.Restarted
+            val activity: ComponentActivity = mockk()
+
+            val startTime = testScheduler.currentTime
+            createViewModel().startPermissionFlow(activity)
+            advanceUntilIdle()
+
+            assertEquals(0L, testScheduler.currentTime - startTime)
+            coVerifyOrder {
+                mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                mockRequestServicePermissions(activity, any(), any(), any())
+            }
+        }
 
     @Test
     fun `auto accessibility reconnect is skipped when service is already running`() {
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
         every { mockQsTileRepository.isAccessibilityServiceStarted() } returns true
+        val activity: ComponentActivity = mockk()
 
-        createViewModel().startPermissionFlow(mockk())
+        createViewModel().startPermissionFlow(activity)
 
-        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 0) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        }
+        verify(exactly = 1) { mockRequestServicePermissions(activity, any(), any(), any()) }
     }
 
     @Test
     fun `auto accessibility reconnect is skipped when setting is disabled`() {
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns false
         every { mockQsTileRepository.isAccessibilityServiceStarted() } returns false
+        val activity: ComponentActivity = mockk()
 
-        createViewModel().startPermissionFlow(mockk())
+        createViewModel().startPermissionFlow(activity)
 
-        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 0) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        }
+        verify(exactly = 1) { mockRequestServicePermissions(activity, any(), any(), any()) }
     }
+
+    @Test
+    fun `startPermissionFlow ignores overlapping calls while reconnect is active`() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<AutoAccessibilityEnableResult>()
+            every { mockSettingsRepository.isAutoAccessibilityEnabled() } returns true
+            every { mockQsTileRepository.isAccessibilityServiceStarted() } returnsMany listOf(false, true)
+            coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } coAnswers { gate.await() }
+            val activity: ComponentActivity = mockk()
+            val viewModel = createViewModel()
+
+            viewModel.startPermissionFlow(activity)
+            viewModel.startPermissionFlow(activity)
+
+            coVerify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+            verify(exactly = 0) { mockRequestServicePermissions(any(), any(), any(), any()) }
+
+            gate.complete(AutoAccessibilityEnableResult.Restarted)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { mockRequestServicePermissions(activity, any(), any(), any()) }
+        }
 
     private fun binding(isSmart: Boolean, autoStart: Boolean = false, hideOverlay: Boolean = false): TileBinding =
         TileBinding(

@@ -141,6 +141,8 @@
     <string name="field_write_secure_settings_not_granted" translatable="false">Not granted</string>
     <string name="field_auto_accessibility_title" translatable="false">Auto-enable Accessibility</string>
     <string name="field_auto_accessibility_desc" translatable="false">Append Klick\'r to enabled accessibility services on resume, toggle ON, and Quick Tile launch without removing other services.</string>
+    <string name="field_auto_grant_wireless_backup_title" translatable="false">Auto-grant via paired Wireless ADB</string>
+    <string name="field_auto_grant_wireless_backup_desc" translatable="false">Silently retry permission grant over an already-paired Wireless debugging connection when Shizuku is unavailable.</string>
     <string name="button_auto_accessibility_reconnect" translatable="false">Reconnect Now</string>
     <string name="title_hyperos_security_guidance" translatable="false">HyperOS Security Restriction</string>
     <string name="message_hyperos_security_guidance" translatable="false">On HyperOS/MIUI, open Developer options → enable \"USB debugging (Security settings)\" and reboot the device before retrying.</string>

@@ -185,6 +185,8 @@
     <string name="field_write_secure_settings_not_granted" tools:ignore="ExtraTranslation">غير ممنوح</string>
     <string name="field_auto_accessibility_title" tools:ignore="ExtraTranslation">التفعيل التلقائي لإمكانية الوصول</string>
     <string name="field_auto_accessibility_desc" tools:ignore="ExtraTranslation">إضافة Klick\'r إلى خدمات إمكانية الوصول المفعّلة عند الاستئناف، أو التشغيل، أو الإطلاق عبر المربّع السريع دون إزالة الخدمات الأخرى.</string>
+    <string name="field_auto_grant_wireless_backup_title" tools:ignore="ExtraTranslation">المنح التلقائي عبر ADB اللاسلكي المقترن</string>
+    <string name="field_auto_grant_wireless_backup_desc" tools:ignore="ExtraTranslation">إعادة محاولة منح الأذونات بصمت عبر اتصال تصحيح أخطاء لاسلكي مقترن مسبقًا عند عدم توفر Shizuku.</string>
     <string name="button_auto_accessibility_reconnect" tools:ignore="ExtraTranslation">إعادة الاتصال الآن</string>
     <string name="title_hyperos_security_guidance" tools:ignore="ExtraTranslation">تقييد الأمان في HyperOS</string>
     <string name="message_hyperos_security_guidance" tools:ignore="ExtraTranslation">في HyperOS/MIUI، افتح خيارات المطوّر ← فعّل \"تصحيح أخطاء USB (إعدادات الأمان)\" وأعد تشغيل الجهاز قبل المحاولة مجددًا.</string>

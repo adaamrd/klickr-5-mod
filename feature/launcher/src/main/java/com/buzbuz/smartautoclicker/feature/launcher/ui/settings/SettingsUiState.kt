@@ -53,6 +53,7 @@ data class SettingsUiState(
 
 data class AutoAccessibilityUiState(
     val isEnabled: Boolean = false,
+    val isAutoGrantWirelessBackupEnabled: Boolean = false,
     val hasWriteSecureSettingsPermission: Boolean = false,
     val packageName: String = "",
     val adbCommands: List<AdbGrantCommand> = emptyList(),

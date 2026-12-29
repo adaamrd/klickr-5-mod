@@ -86,6 +86,7 @@ class SettingsViewModelTest {
     private val legacyNotificationUiFlow = MutableStateFlow(false)
     private val inputBlockWorkaroundFlow = MutableStateFlow(false)
     private val autoAccessibilityEnabledFlow = MutableStateFlow(false)
+    private val autoGrantWirelessBackupEnabledFlow = MutableStateFlow(false)
     private val adaptiveFpsEnabledFlow = MutableStateFlow(true)
     private val humanizerProfileFlow = MutableStateFlow(HumanizerProfile())
     private val touchGracePauseSettingsFlow = MutableStateFlow(TouchGracePauseSettings())
@@ -125,6 +126,10 @@ class SettingsViewModelTest {
         every { mockSettingsRepository.isInputBlockWorkaroundEnabledFlow } returns inputBlockWorkaroundFlow
         every { mockSettingsRepository.isAutoAccessibilityEnabledFlow } returns autoAccessibilityEnabledFlow
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } answers { autoAccessibilityEnabledFlow.value }
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabledFlow } returns autoGrantWirelessBackupEnabledFlow
+        every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } answers {
+            autoGrantWirelessBackupEnabledFlow.value
+        }
         every { mockSettingsRepository.isAdaptiveFpsEnabledFlow } returns adaptiveFpsEnabledFlow
         every { mockSettingsRepository.humanizerProfileFlow } returns humanizerProfileFlow
         every { mockSettingsRepository.touchGracePauseSettingsFlow } returns touchGracePauseSettingsFlow
@@ -137,6 +142,13 @@ class SettingsViewModelTest {
         every { mockWirelessGranter.state } returns wirelessStateFlow
         every { mockAutoAccessibilityEnabler.hasWriteSecureSettingsPermission() } returns false
         every { mockAutoAccessibilityEnabler.ensureEnabled() } returns AutoAccessibilityEnableResult.PermissionMissing
+        coEvery {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        } returns AutoAccessibilityEnableResult.PermissionMissing
         every { mockRevenueRepository.isPrivacySettingRequired } returns privacySettingRequiredFlow
         every { mockRevenueRepository.proStatus } returns proStatusFlow
         mockPermissionsStates(ServicePermission.entries.map { ServicePermissionState(it, isGranted = true) })
@@ -447,13 +459,25 @@ class SettingsViewModelTest {
 
     @Test
     fun `onAutoAccessibilityToggle true toggles setting and triggers reconnect`() = runTest {
-        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns AutoAccessibilityEnableResult.Enabled
+        coEvery {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        } returns AutoAccessibilityEnableResult.Enabled
         collectUiState()
 
         viewModel.onAutoAccessibilityToggle(true)
 
         verify(exactly = 1) { mockSettingsRepository.toggleAutoAccessibility() }
-        verify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 1) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = false,
+                cycleDelayMs = any(),
+                cooldownMs = 0L,
+            )
+        }
         assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
     }
 
@@ -464,16 +488,163 @@ class SettingsViewModelTest {
         viewModel.onAutoAccessibilityToggle(false)
 
         verify(exactly = 1) { mockSettingsRepository.toggleAutoAccessibility() }
-        verify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled() }
+        coVerify(exactly = 0) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
+            )
+        }
+    }
+
+    @Test
+    fun `onAutoGrantWirelessBackupToggle delegates to settingsRepository and updates state`() = runTest {
+        collectUiState()
+        assertFalse(requireUiState().autoAccessibility.isAutoGrantWirelessBackupEnabled)
+
+        viewModel.onAutoGrantWirelessBackupToggle()
+        verify(exactly = 1) { mockSettingsRepository.toggleAutoGrantWirelessBackup() }
+
+        autoGrantWirelessBackupEnabledFlow.value = true
+        assertTrue(requireUiState().autoAccessibility.isAutoGrantWirelessBackupEnabled)
+    }
+
+    @Test
+    fun `reconnectAccessibilityNow force-cycles with zero cooldown when service stopped and polls for rebind`() =
+        runTest {
+            var serviceRunning = false
+            every { mockServicePermissions.getStates() } answers {
+                listOf(
+                    ServicePermissionState(ServicePermission.OVERLAY, isGranted = true),
+                    ServicePermissionState(ServicePermission.ACCESSIBILITY_SERVICE, isGranted = serviceRunning),
+                    ServicePermissionState(ServicePermission.NOTIFICATION, isGranted = true),
+                )
+            }
+            coEvery {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = true,
+                    cycleDelayMs = any(),
+                    cooldownMs = 0L,
+                )
+            } returns AutoAccessibilityEnableResult.Restarted
+            collectUiState()
+
+            viewModel.reconnectAccessibilityNow()
+            serviceRunning = true
+            testDispatcher.scheduler.advanceTimeBy(150L)
+            testDispatcher.scheduler.runCurrent()
+
+            coVerify(exactly = 1) {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = true,
+                    cycleDelayMs = any(),
+                    cooldownMs = 0L,
+                )
+            }
+            assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+            assertEquals(0, requireUiState().missingPermissionsCount)
+        }
+
+    @Test
+    fun `reconnectAccessibilityNow warns instead of claiming already enabled when service stays stopped`() =
+        runTest {
+            mockPermissionsStates(
+                listOf(
+                    ServicePermissionState(ServicePermission.OVERLAY, isGranted = true),
+                    ServicePermissionState(ServicePermission.ACCESSIBILITY_SERVICE, isGranted = false),
+                    ServicePermissionState(ServicePermission.NOTIFICATION, isGranted = true),
+                )
+            )
+            coEvery {
+                mockAutoAccessibilityEnabler.ensureEnabled(
+                    forceCycle = true,
+                    cycleDelayMs = any(),
+                    cooldownMs = 0L,
+                )
+            } returns AutoAccessibilityEnableResult.AlreadyEnabled
+            collectUiState()
+
+            viewModel.reconnectAccessibilityNow()
+            testDispatcher.scheduler.advanceTimeBy(1_500L)
+            testDispatcher.scheduler.runCurrent()
+
+            val feedback = requireUiState().autoAccessibility.feedback
+            assertEquals(FeedbackTone.WARNING, feedback?.tone)
+            assertFalse(feedback?.message.orEmpty().contains("already enabled", ignoreCase = true))
+        }
+
+    @Test
+    fun `reconnectAccessibilityNow handles Restarted when service stays stopped`() = runTest {
+        mockPermissionsStates(
+            listOf(
+                ServicePermissionState(ServicePermission.OVERLAY, isGranted = true),
+                ServicePermissionState(ServicePermission.ACCESSIBILITY_SERVICE, isGranted = false),
+                ServicePermissionState(ServicePermission.NOTIFICATION, isGranted = true),
+            )
+        )
+        coEvery {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = true,
+                cycleDelayMs = any(),
+                cooldownMs = 0L,
+            )
+        } returns AutoAccessibilityEnableResult.Restarted
+        collectUiState()
+
+        viewModel.reconnectAccessibilityNow()
+        testDispatcher.scheduler.advanceTimeBy(1_500L)
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+    }
+
+    @Test
+    fun `grantViaShizuku success force-cycles accessibility when service is stopped`() = runTest {
+        autoAccessibilityEnabledFlow.value = true
+        shizukuStatusFlow.value = ShizukuStatus.READY
+        mockPermissionsStates(
+            listOf(
+                ServicePermissionState(ServicePermission.OVERLAY, isGranted = true),
+                ServicePermissionState(ServicePermission.ACCESSIBILITY_SERVICE, isGranted = false),
+                ServicePermissionState(ServicePermission.NOTIFICATION, isGranted = true),
+            )
+        )
+        coEvery { mockShizukuGranter.grantPrivileges() } returns PrivilegeGrantResult.Success()
+        coEvery {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = true,
+                cycleDelayMs = any(),
+                cooldownMs = 0L,
+            )
+        } returns AutoAccessibilityEnableResult.Restarted
+        collectUiState()
+
+        viewModel.grantViaShizuku()
+        testDispatcher.scheduler.advanceTimeBy(1_500L)
+        testDispatcher.scheduler.runCurrent()
+
+        coVerify(exactly = 1) {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = true,
+                cycleDelayMs = any(),
+                cooldownMs = 0L,
+            )
+        }
+        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
     }
 
     @Test
     fun `reconnectAccessibilityNow surfaces HyperOS guidance when blocked`() = runTest {
-        every { mockAutoAccessibilityEnabler.ensureEnabled() } returns
-            AutoAccessibilityEnableResult.HyperOsSecurityBlocked(
-                guidance = HYPEROS_SECURITY_GUIDANCE,
-                errorMessage = "denied",
+        coEvery {
+            mockAutoAccessibilityEnabler.ensureEnabled(
+                forceCycle = any(),
+                cycleDelayMs = any(),
+                cooldownMs = any(),
             )
+        } returns AutoAccessibilityEnableResult.HyperOsSecurityBlocked(
+            guidance = HYPEROS_SECURITY_GUIDANCE,
+            errorMessage = "denied",
+        )
         collectUiState()
 
         viewModel.reconnectAccessibilityNow()

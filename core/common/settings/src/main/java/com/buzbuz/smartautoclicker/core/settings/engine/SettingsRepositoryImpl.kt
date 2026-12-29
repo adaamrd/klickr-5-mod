@@ -79,6 +79,11 @@ internal class SettingsRepositoryImpl @Inject constructor(
         .stateIn(coroutineScope, SharingStarted.Eagerly, false)
     override val isAutoAccessibilityEnabledFlow: Flow<Boolean> = _isAutoAccessibilityEnabledFlow
 
+    private val _isAutoGrantWirelessBackupEnabledFlow: StateFlow<Boolean> =
+        dataSource.isAutoGrantWirelessBackupEnabled()
+            .stateIn(coroutineScope, SharingStarted.Eagerly, false)
+    override val isAutoGrantWirelessBackupEnabledFlow: Flow<Boolean> = _isAutoGrantWirelessBackupEnabledFlow
+
     private val _isAdaptiveFpsEnabledFlow: StateFlow<Boolean> = dataSource.isAdaptiveFpsEnabled()
         .stateIn(coroutineScope, SharingStarted.Eagerly, true)
     override val isAdaptiveFpsEnabledFlow: Flow<Boolean> = _isAdaptiveFpsEnabledFlow
@@ -193,6 +198,16 @@ internal class SettingsRepositoryImpl @Inject constructor(
     override fun toggleAutoAccessibility() {
         coroutineScope.launch {
             dataSource.toggleAutoAccessibility()
+        }
+    }
+
+
+    override fun isAutoGrantWirelessBackupEnabled(): Boolean =
+        _isAutoGrantWirelessBackupEnabledFlow.value
+
+    override fun toggleAutoGrantWirelessBackup() {
+        coroutineScope.launch {
+            dataSource.toggleAutoGrantWirelessBackup()
         }
     }
 

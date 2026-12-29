@@ -75,6 +75,9 @@ internal class SettingsDataSource @Inject constructor(
         val KEY_IS_AUTO_ACCESSIBILITY_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey("isAutoAccessibilityEnabled")
 
+        val KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED: Preferences.Key<Boolean> =
+            booleanPreferencesKey("isAutoGrantWirelessBackupEnabled")
+
         val KEY_ADAPTIVE_FPS_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey("adaptiveFpsEnabled")
 
@@ -306,6 +309,18 @@ internal class SettingsDataSource @Inject constructor(
         dataStore.edit { preferences ->
             preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] =
                 !(preferences[KEY_IS_AUTO_ACCESSIBILITY_ENABLED] ?: false)
+        }
+    }
+
+    internal fun isAutoGrantWirelessBackupEnabled(): Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED] ?: false
+        }
+
+    internal suspend fun toggleAutoGrantWirelessBackup() {
+        dataStore.edit { preferences ->
+            preferences[KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED] =
+                !(preferences[KEY_IS_AUTO_GRANT_WIRELESS_BACKUP_ENABLED] ?: false)
         }
     }
 

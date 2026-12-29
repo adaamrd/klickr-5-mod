@@ -42,6 +42,7 @@ import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSetting
 import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
 import com.buzbuz.smartautoclicker.feature.launcher.R
+import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermission
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionsUseCase
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProCheckState
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiState
@@ -51,6 +52,8 @@ import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.toPurchaseIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,6 +92,8 @@ class SettingsViewModel @Inject constructor(
     private val autoAccessibilityActionState: MutableStateFlow<AutoAccessibilityActionState> =
         MutableStateFlow(AutoAccessibilityActionState())
 
+    private var reconnectJob: Job? = null
+
     private val latestHumanizerProfile: MutableStateFlow<HumanizerProfile> =
         MutableStateFlow(HumanizerProfile())
     private val latestTouchGracePauseSettings: MutableStateFlow<TouchGracePauseSettings> =
@@ -117,14 +122,20 @@ class SettingsViewModel @Inject constructor(
 
     private val autoAccessibilityUiState: Flow<AutoAccessibilityUiState> =
         combine(
-            settingsRepository.isAutoAccessibilityEnabledFlow,
+            combine(
+                settingsRepository.isAutoAccessibilityEnabledFlow,
+                settingsRepository.isAutoGrantWirelessBackupEnabledFlow,
+            ) { isEnabled, wirelessBackupEnabled ->
+                isEnabled to wirelessBackupEnabled
+            },
             hasWriteSecureSettings,
             shizukuGranter.status,
             wirelessGranter.state,
             autoAccessibilityActionState,
-        ) { isEnabled, writeSecureGranted, shizukuStatus, wirelessState, actionState ->
+        ) { (isEnabled, wirelessBackupEnabled), writeSecureGranted, shizukuStatus, wirelessState, actionState ->
             AutoAccessibilityUiState(
                 isEnabled = isEnabled,
+                isAutoGrantWirelessBackupEnabled = wirelessBackupEnabled,
                 hasWriteSecureSettingsPermission = writeSecureGranted,
                 packageName = packageName,
                 adbCommands = adbCommands,
@@ -234,6 +245,10 @@ class SettingsViewModel @Inject constructor(
         if (enabled) {
             reconnectAccessibilityNow()
         }
+    }
+
+    fun onAutoGrantWirelessBackupToggle() {
+        settingsRepository.toggleAutoGrantWirelessBackup()
     }
 
     fun toggleAdaptiveFps() {
@@ -346,9 +361,16 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun reconnectAccessibilityNow() {
-        val result = autoAccessibilityEnabler.ensureEnabled()
-        autoAccessibilityActionState.update { it.copy(feedback = result.toFeedback()) }
-        refreshPermissions()
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = viewModelScope.launch {
+            val result = reconnectAndPollAccessibility(
+                forceCycle = !isAccessibilityServiceRunning(),
+                cooldownMs = 0L,
+            )
+            autoAccessibilityActionState.update {
+                it.copy(feedback = result.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
+            }
+        }
     }
 
     fun refreshShizukuStatus() {
@@ -528,12 +550,21 @@ class SettingsViewModel @Inject constructor(
         qualityRepository.startTroubleshootingUiFlow(activity)
     }
 
-    private fun handlePrivilegeGrantResult(result: PrivilegeGrantResult, source: String) {
+    private suspend fun handlePrivilegeGrantResult(
+        result: PrivilegeGrantResult,
+        source: String,
+        cooldownMs: Long = 0L,
+    ) {
         when (result) {
             is PrivilegeGrantResult.Success -> {
                 if (settingsRepository.isAutoAccessibilityEnabled()) {
-                    val enableResult = autoAccessibilityEnabler.ensureEnabled()
-                    autoAccessibilityActionState.update { it.copy(feedback = enableResult.toFeedback()) }
+                    val enableResult = reconnectAndPollAccessibility(
+                        forceCycle = !isAccessibilityServiceRunning(),
+                        cooldownMs = cooldownMs,
+                    )
+                    autoAccessibilityActionState.update {
+                        it.copy(feedback = enableResult.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
+                    }
                 } else {
                     autoAccessibilityActionState.update {
                         it.copy(
@@ -609,19 +640,74 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private fun AutoAccessibilityEnableResult.toFeedback(): AutoAccessibilityFeedback =
+    private suspend fun reconnectAndPollAccessibility(
+        forceCycle: Boolean,
+        cooldownMs: Long,
+    ): AutoAccessibilityEnableResult {
+        val result = autoAccessibilityEnabler.ensureEnabled(
+            forceCycle = forceCycle,
+            cooldownMs = cooldownMs,
+        )
+        val shouldPoll = (result == AutoAccessibilityEnableResult.Enabled ||
+            result == AutoAccessibilityEnableResult.Restarted ||
+            result == AutoAccessibilityEnableResult.AlreadyEnabled) &&
+            !isAccessibilityServiceRunning()
+        if (shouldPoll) {
+            var elapsedMs = 0L
+            while (elapsedMs < RECONNECT_POLL_TIMEOUT_MS && !isAccessibilityServiceRunning()) {
+                delay(RECONNECT_POLL_INTERVAL_MS)
+                elapsedMs += RECONNECT_POLL_INTERVAL_MS
+            }
+        }
+        refreshPermissions()
+        return result
+    }
+
+    private fun isAccessibilityServiceRunning(): Boolean =
+        servicePermissions.getStates().any {
+            it.permission == ServicePermission.ACCESSIBILITY_SERVICE && it.isGranted
+        }
+
+    private fun AutoAccessibilityEnableResult.toFeedback(isServiceRunning: Boolean): AutoAccessibilityFeedback =
         when (this) {
             AutoAccessibilityEnableResult.Enabled ->
-                AutoAccessibilityFeedback(
-                    message = "Accessibility service enabled.",
-                    tone = FeedbackTone.SUCCESS,
-                )
+                if (isServiceRunning) {
+                    AutoAccessibilityFeedback(
+                        message = "Accessibility service enabled.",
+                        tone = FeedbackTone.SUCCESS,
+                    )
+                } else {
+                    AutoAccessibilityFeedback(
+                        message = "Enabled in Settings, but stopped by system. Wait a moment or toggle it in Accessibility settings.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                }
+
+            AutoAccessibilityEnableResult.Restarted ->
+                if (isServiceRunning) {
+                    AutoAccessibilityFeedback(
+                        message = "Accessibility service restarted.",
+                        tone = FeedbackTone.SUCCESS,
+                    )
+                } else {
+                    AutoAccessibilityFeedback(
+                        message = "Accessibility service cycled, but stopped by system. Wait a moment or toggle it in Accessibility settings.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                }
 
             AutoAccessibilityEnableResult.AlreadyEnabled ->
-                AutoAccessibilityFeedback(
-                    message = "Accessibility service is already enabled.",
-                    tone = FeedbackTone.INFO,
-                )
+                if (isServiceRunning) {
+                    AutoAccessibilityFeedback(
+                        message = "Accessibility service is already enabled.",
+                        tone = FeedbackTone.INFO,
+                    )
+                } else {
+                    AutoAccessibilityFeedback(
+                        message = "Enabled in Settings, but stopped by system. Wait a moment or toggle it in Accessibility settings.",
+                        tone = FeedbackTone.WARNING,
+                    )
+                }
 
             AutoAccessibilityEnableResult.PermissionMissing ->
                 AutoAccessibilityFeedback(
@@ -687,6 +773,8 @@ private data class AutoAccessibilityActionState(
 )
 
 private const val PAIRING_CODE_LENGTH = 6
+private const val RECONNECT_POLL_TIMEOUT_MS = 1_500L
+private const val RECONNECT_POLL_INTERVAL_MS = 150L
 
 internal const val HUMANIZER_POS_OFFSET_MIN = 0
 internal const val HUMANIZER_POS_OFFSET_MAX = 64

@@ -18,12 +18,19 @@ package com.buzbuz.smartautoclicker.scenarios.viewmodel
 
 import android.app.Activity
 import android.content.Intent
+import android.os.SystemClock
 
 import androidx.activity.ComponentActivity
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
 import com.buzbuz.smartautoclicker.core.common.accessibility.domain.LocalAccessibilityServiceConnection
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.PrivilegeGrantResult
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuStatus
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessAdbPrivilegeGranter
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.WirelessPairingState
 import com.buzbuz.smartautoclicker.core.common.quality.domain.QualityRepository
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.dumb.domain.model.DumbScenario
@@ -36,9 +43,11 @@ import com.buzbuz.smartautoclicker.core.common.tutorial.domain.TutorialRepositor
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** ViewModel for the ScenarioActivity, starting the scenarios selected by the user. */
@@ -52,7 +61,16 @@ class ScenarioViewModel @Inject constructor(
     private val startScenario: StartScenarioUseCase,
     private val tutorialRepository: TutorialRepository,
     private val autoAccessibilityEnabler: AutoAccessibilityEnabler,
+    private val shizukuGranter: ShizukuPrivilegeGranter,
+    private val wirelessGranter: WirelessAdbPrivilegeGranter,
 ) : ViewModel() {
+
+    @VisibleForTesting
+    internal var monotonicClockMs: () -> Long = { SystemClock.elapsedRealtime() }
+
+    private var autoReconnectJob: Job? = null
+    private var lastShizukuAttemptTimestampMs: Long? = null
+    private var lastWirelessAttemptTimestampMs: Long? = null
 
     val userConsentState: StateFlow<UserConsentState> = revenueRepository.userConsentState
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserConsentState.UNKNOWN)
@@ -69,11 +87,54 @@ class ScenarioViewModel @Inject constructor(
         revenueRepository.refreshPurchases()
     }
 
-    fun autoReconnectAccessibilityIfNeeded(): AutoAccessibilityEnableResult? {
-        if (!settingsRepository.isAutoAccessibilityEnabled()) return null
-        if (serviceConnection.isServiceStarted()) return null
-        return autoAccessibilityEnabler.ensureEnabled()
+    fun autoReconnectAccessibilityIfNeeded() {
+        if (autoReconnectJob?.isActive == true) return
+        if (!settingsRepository.isAutoAccessibilityEnabled()) return
+        if (serviceConnection.isServiceStarted()) return
+
+        autoReconnectJob = viewModelScope.launch {
+            runAutoReconnectFlow()
+        }
     }
+
+    private suspend fun runAutoReconnectFlow() {
+        val result = autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+        if (result !is AutoAccessibilityEnableResult.PermissionMissing &&
+            result !is AutoAccessibilityEnableResult.HyperOsSecurityBlocked
+        ) {
+            return
+        }
+
+        // Only attempt Shizuku silently when already READY with permission granted;
+        // never trigger a Shizuku permission popup from onResume.
+        val shizukuStatus = shizukuGranter.refreshStatus()
+        if (shizukuStatus == ShizukuStatus.READY && shizukuGranter.hasPermission()) {
+            val now = monotonicClockMs()
+            if (isCooldownElapsed(lastShizukuAttemptTimestampMs, now)) {
+                lastShizukuAttemptTimestampMs = now
+                if (shizukuGranter.grantPrivileges() is PrivilegeGrantResult.Success) {
+                    autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                }
+            }
+            return
+        }
+
+        if (settingsRepository.isAutoGrantWirelessBackupEnabled() &&
+            shizukuStatus != ShizukuStatus.READY &&
+            wirelessGranter.state.value is WirelessPairingState.Idle
+        ) {
+            val now = monotonicClockMs()
+            if (isCooldownElapsed(lastWirelessAttemptTimestampMs, now)) {
+                lastWirelessAttemptTimestampMs = now
+                if (wirelessGranter.grantWithPairedConnection() is PrivilegeGrantResult.Success) {
+                    autoAccessibilityEnabler.ensureEnabled(forceCycle = true)
+                }
+            }
+        }
+    }
+
+    private fun isCooldownElapsed(lastAttemptMs: Long?, nowMs: Long): Boolean =
+        lastAttemptMs == null || (nowMs - lastAttemptMs) >= AUTO_GRANT_COOLDOWN_MS
 
     fun startPermissionFlowIfNeeded(activity: ComponentActivity, onAllGranted: () -> Unit) {
         requestServicePermissions(
@@ -105,3 +166,5 @@ class ScenarioViewModel @Inject constructor(
         serviceConnection.getLocalService()?.stopScenario()
     }
 }
+
+private const val AUTO_GRANT_COOLDOWN_MS = 60_000L

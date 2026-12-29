@@ -191,7 +191,7 @@
     <string name="title_hyperos_security_guidance" tools:ignore="ExtraTranslation">تقييد الأمان في HyperOS</string>
     <string name="message_hyperos_security_guidance" tools:ignore="ExtraTranslation">في HyperOS/MIUI، افتح خيارات المطوّر ← فعّل \"تصحيح أخطاء USB (إعدادات الأمان)\" وأعد تشغيل الجهاز قبل المحاولة مجددًا.</string>
     <string name="title_adb_ashell_commands" tools:ignore="ExtraTranslation">أوامر aShell You / ADB</string>
-    <string name="desc_adb_ashell_commands" tools:ignore="ExtraTranslation">نفّذ هذه الأوامر في aShell You (طرفية Shizuku/ADB محلية) أو من الحاسوب عبر adb shell.</string>
+    <string name="desc_adb_ashell_commands" tools:ignore="ExtraTranslation">اضغط على أي إذن لمنحه مباشرةً عبر Shizuku عند جاهزيته، أو لنسخ الأمر وتشغيله في aShell You أو adb shell.</string>
     <string name="button_adb_copy_all" tools:ignore="ExtraTranslation">نسخ جميع الأوامر</string>
     <string name="content_desc_copy_adb_command" tools:ignore="ExtraTranslation">نسخ الأمر</string>
     <string name="label_adb_cmd_secure_settings" tools:ignore="ExtraTranslation">منح WRITE_SECURE_SETTINGS</string>

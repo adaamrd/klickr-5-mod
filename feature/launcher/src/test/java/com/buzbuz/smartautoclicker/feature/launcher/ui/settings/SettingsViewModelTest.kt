@@ -128,6 +128,7 @@ class SettingsViewModelTest {
         every { mockSettingsRepository.isInputBlockWorkaroundEnabledFlow } returns inputBlockWorkaroundFlow
         every { mockSettingsRepository.isAutoAccessibilityEnabledFlow } returns autoAccessibilityEnabledFlow
         every { mockSettingsRepository.isAutoAccessibilityEnabled() } answers { autoAccessibilityEnabledFlow.value }
+        coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } answers { autoAccessibilityEnabledFlow.value }
         every { mockSettingsRepository.isAutoGrantWirelessBackupEnabledFlow } returns autoGrantWirelessBackupEnabledFlow
         every { mockSettingsRepository.isAutoGrantWirelessBackupEnabled() } answers {
             autoGrantWirelessBackupEnabledFlow.value
@@ -909,6 +910,15 @@ class SettingsViewModelTest {
             listOf(FeedbackArg.Res(R.string.label_adb_cmd_restricted_settings)),
             feedback?.formatArgs,
         )
+        val firstId = feedback?.id ?: 0L
+        assertTrue(firstId > 0L)
+
+        viewModel.onAdbGrantCommandClicked(GrantCommandType.ACCESS_RESTRICTED_SETTINGS) { command ->
+            copiedCommands.add(command)
+        }
+        val secondFeedback = requireUiState().autoAccessibility.feedback
+        assertEquals(R.string.feedback_adb_command_copied_shell, secondFeedback?.messageRes)
+        assertTrue((secondFeedback?.id ?: 0L) > firstId)
     }
 
     @Test

@@ -65,6 +65,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+import java.util.concurrent.atomic.AtomicLong
+
 import javax.inject.Inject
 
 @HiltViewModel
@@ -83,6 +85,7 @@ class SettingsViewModel @Inject constructor(
     private val appVersion: String = appVersionProvider.getAppVersion()
     private val packageName: String = context.packageName
     private val adbCommands: List<AdbGrantCommand> = buildAdbGrantCommands(packageName)
+    private val feedbackIdGenerator = AtomicLong(0L)
 
     private val missingPermissionsCount: MutableStateFlow<Int> =
         MutableStateFlow(countMissingPermissions())
@@ -388,9 +391,7 @@ class SettingsViewModel @Inject constructor(
                     forceCycle = !isAccessibilityServiceRunning(),
                     cooldownMs = 0L,
                 )
-                autoAccessibilityActionState.update {
-                    it.copy(feedback = result.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
-                }
+                setFeedback(result.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
             } finally {
                 autoAccessibilityActionState.update { it.copy(isReconnecting = false) }
             }
@@ -403,14 +404,12 @@ class SettingsViewModel @Inject constructor(
 
     fun openShizuku() {
         if (!shizukuGranter.openShizuku()) {
-            autoAccessibilityActionState.update {
-                it.copy(
-                    feedback = AutoAccessibilityFeedback(
-                        messageRes = R.string.feedback_shizuku_open_failed,
-                        tone = FeedbackTone.WARNING,
-                    )
+            setFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_shizuku_open_failed,
+                    tone = FeedbackTone.WARNING,
                 )
-            }
+            )
         }
     }
 
@@ -419,35 +418,31 @@ class SettingsViewModel @Inject constructor(
         when (status) {
             ShizukuStatus.NOT_INSTALLED -> {
                 val opened = shizukuGranter.openShizuku()
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = if (opened) {
-                                R.string.feedback_shizuku_opening
-                            } else {
-                                R.string.feedback_shizuku_not_installed
-                            },
-                            tone = FeedbackTone.WARNING,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = if (opened) {
+                            R.string.feedback_shizuku_opening
+                        } else {
+                            R.string.feedback_shizuku_not_installed
+                        },
+                        tone = FeedbackTone.WARNING,
                     )
-                }
+                )
                 return
             }
 
             ShizukuStatus.NOT_RUNNING -> {
                 val opened = shizukuGranter.openShizuku()
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = if (opened) {
-                                R.string.feedback_shizuku_not_running_opened
-                            } else {
-                                R.string.feedback_shizuku_not_running
-                            },
-                            tone = FeedbackTone.WARNING,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = if (opened) {
+                            R.string.feedback_shizuku_not_running_opened
+                        } else {
+                            R.string.feedback_shizuku_not_running
+                        },
+                        tone = FeedbackTone.WARNING,
                     )
-                }
+                )
                 return
             }
 
@@ -477,15 +472,13 @@ class SettingsViewModel @Inject constructor(
         val command = adbCommands.firstOrNull { it.type == type } ?: return
         if (shizukuGranter.refreshStatus() != ShizukuStatus.READY) {
             copyToClipboard(command.command)
-            autoAccessibilityActionState.update {
-                it.copy(
-                    feedback = AutoAccessibilityFeedback(
-                        messageRes = R.string.feedback_adb_command_copied_shell,
-                        formatArgs = listOf(FeedbackArg.Res(command.labelRes)),
-                        tone = FeedbackTone.INFO,
-                    )
+            setFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_adb_command_copied_shell,
+                    formatArgs = listOf(FeedbackArg.Res(command.labelRes)),
+                    tone = FeedbackTone.INFO,
                 )
-            }
+            )
             return
         }
 
@@ -504,29 +497,25 @@ class SettingsViewModel @Inject constructor(
                     refreshPermissions()
                     if (type == GrantCommandType.WRITE_SECURE_SETTINGS &&
                         !isAccessibilityServiceRunning() &&
-                        settingsRepository.isAutoAccessibilityEnabled()
+                        settingsRepository.awaitAutoAccessibilityEnabled()
                     ) {
                         val enableResult = reconnectAndPollAccessibility(
                             forceCycle = true,
                             cooldownMs = 0L,
                         )
-                        autoAccessibilityActionState.update {
-                            it.copy(
-                                feedback = enableResult.toFeedback(
-                                    isServiceRunning = isAccessibilityServiceRunning(),
-                                )
+                        setFeedback(
+                            enableResult.toFeedback(
+                                isServiceRunning = isAccessibilityServiceRunning(),
                             )
-                        }
+                        )
                     } else {
-                        autoAccessibilityActionState.update {
-                            it.copy(
-                                feedback = AutoAccessibilityFeedback(
-                                    messageRes = R.string.feedback_single_grant_succeeded,
-                                    formatArgs = listOf(FeedbackArg.Res(command.labelRes)),
-                                    tone = FeedbackTone.SUCCESS,
-                                )
+                        setFeedback(
+                            AutoAccessibilityFeedback(
+                                messageRes = R.string.feedback_single_grant_succeeded,
+                                formatArgs = listOf(FeedbackArg.Res(command.labelRes)),
+                                tone = FeedbackTone.SUCCESS,
                             )
-                        }
+                        )
                     }
                 } else {
                     handlePrivilegeGrantResult(
@@ -552,14 +541,12 @@ class SettingsViewModel @Inject constructor(
     fun pairAndGrantWireless(pairCode: String, pairingPortOverride: Int? = null) {
         val sanitizedCode = pairCode.filterNot(Char::isWhitespace)
         if (sanitizedCode.length != PAIRING_CODE_LENGTH || !sanitizedCode.all(Char::isDigit)) {
-            autoAccessibilityActionState.update {
-                it.copy(
-                    feedback = AutoAccessibilityFeedback(
-                        messageRes = R.string.feedback_wireless_invalid_code,
-                        tone = FeedbackTone.WARNING,
-                    )
+            setFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_wireless_invalid_code,
+                    tone = FeedbackTone.WARNING,
                 )
-            }
+            )
             return
         }
 
@@ -580,33 +567,29 @@ class SettingsViewModel @Inject constructor(
 
     fun openWirelessDebuggingSettings() {
         if (!wirelessGranter.openWirelessDebuggingSettings()) {
-            autoAccessibilityActionState.update {
-                it.copy(
-                    feedback = AutoAccessibilityFeedback(
-                        messageRes = R.string.feedback_wireless_open_settings_failed,
-                        tone = FeedbackTone.WARNING,
-                    )
+            setFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_wireless_open_settings_failed,
+                    tone = FeedbackTone.WARNING,
                 )
-            }
+            )
         }
     }
 
     fun openNotificationSettings() {
         if (!wirelessGranter.openNotificationSettings()) {
-            autoAccessibilityActionState.update {
-                it.copy(
-                    feedback = AutoAccessibilityFeedback(
-                        messageRes = R.string.feedback_notification_open_settings_failed,
-                        tone = FeedbackTone.WARNING,
-                    )
+            setFeedback(
+                AutoAccessibilityFeedback(
+                    messageRes = R.string.feedback_notification_open_settings_failed,
+                    tone = FeedbackTone.WARNING,
                 )
-            }
+            )
         }
     }
 
     fun resetWirelessPairing() {
         wirelessGranter.resetState()
-        autoAccessibilityActionState.update { it.copy(feedback = null) }
+        setFeedback(null)
     }
 
     /** The user may come back from the permissions screen or the settings of the device. */
@@ -654,90 +637,79 @@ class SettingsViewModel @Inject constructor(
         when (result) {
             is PrivilegeGrantResult.Success -> {
                 sessionVerifiedGrants.update { it + GrantCommandType.entries }
-                if (settingsRepository.isAutoAccessibilityEnabled()) {
+                if (settingsRepository.awaitAutoAccessibilityEnabled()) {
                     val enableResult = reconnectAndPollAccessibility(
                         forceCycle = !isAccessibilityServiceRunning(),
                         cooldownMs = cooldownMs,
                     )
-                    autoAccessibilityActionState.update {
-                        it.copy(feedback = enableResult.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
-                    }
+                    setFeedback(enableResult.toFeedback(isServiceRunning = isAccessibilityServiceRunning()))
                 } else {
-                    autoAccessibilityActionState.update {
-                        it.copy(
-                            feedback = AutoAccessibilityFeedback(
-                                messageRes = R.string.feedback_permissions_granted,
-                                formatArgs = listOf(source),
-                                tone = FeedbackTone.SUCCESS,
-                            )
+                    setFeedback(
+                        AutoAccessibilityFeedback(
+                            messageRes = R.string.feedback_permissions_granted,
+                            formatArgs = listOf(source),
+                            tone = FeedbackTone.SUCCESS,
                         )
-                    }
+                    )
                 }
             }
 
             PrivilegeGrantResult.ShizukuNotInstalled ->
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = R.string.feedback_shizuku_not_installed,
-                            tone = FeedbackTone.WARNING,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_shizuku_not_installed,
+                        tone = FeedbackTone.WARNING,
                     )
-                }
+                )
 
             PrivilegeGrantResult.ShizukuNotRunning ->
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = R.string.feedback_shizuku_not_running,
-                            tone = FeedbackTone.WARNING,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_shizuku_not_running,
+                        tone = FeedbackTone.WARNING,
                     )
-                }
+                )
 
             PrivilegeGrantResult.ShizukuPermissionDenied ->
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = R.string.feedback_shizuku_permission_denied,
-                            tone = FeedbackTone.WARNING,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_shizuku_permission_denied,
+                        tone = FeedbackTone.WARNING,
                     )
-                }
+                )
 
             PrivilegeGrantResult.NotificationPermissionDenied ->
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = R.string.feedback_wireless_notification_permission_denied,
-                            tone = FeedbackTone.WARNING,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_wireless_notification_permission_denied,
+                        tone = FeedbackTone.WARNING,
                     )
-                }
+                )
 
             is PrivilegeGrantResult.HyperOsSecurityBlocked ->
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = R.string.feedback_hyperos_blocked_source,
-                            formatArgs = listOf(source),
-                            tone = FeedbackTone.ERROR,
-                            hyperOsGuidance = result.guidance,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_hyperos_blocked_source,
+                        formatArgs = listOf(source),
+                        tone = FeedbackTone.ERROR,
+                        hyperOsGuidance = result.guidance,
                     )
-                }
+                )
 
             is PrivilegeGrantResult.Failed ->
-                autoAccessibilityActionState.update {
-                    it.copy(
-                        feedback = AutoAccessibilityFeedback(
-                            messageRes = R.string.feedback_source_failed,
-                            formatArgs = listOf(source, FeedbackArg.Text(result.message)),
-                            tone = FeedbackTone.ERROR,
-                        )
+                setFeedback(
+                    AutoAccessibilityFeedback(
+                        messageRes = R.string.feedback_source_failed,
+                        formatArgs = listOf(source, FeedbackArg.Text(result.message)),
+                        tone = FeedbackTone.ERROR,
                     )
-                }
+                )
         }
+    }
+
+    private fun setFeedback(feedback: AutoAccessibilityFeedback?) {
+        val next = feedback?.copy(id = feedbackIdGenerator.incrementAndGet())
+        autoAccessibilityActionState.update { it.copy(feedback = next) }
     }
 
     private suspend fun reconnectAndPollAccessibility(

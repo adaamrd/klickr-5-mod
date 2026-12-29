@@ -97,6 +97,7 @@ data class AutoAccessibilityFeedback(
     val formatArgs: List<FeedbackArg> = emptyList(),
     val tone: FeedbackTone,
     val hyperOsGuidance: String? = null,
+    val id: Long = 0L,
 )
 
 enum class FeedbackTone {

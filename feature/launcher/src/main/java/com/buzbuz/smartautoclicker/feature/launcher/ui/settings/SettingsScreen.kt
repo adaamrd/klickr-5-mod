@@ -36,12 +36,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -51,6 +49,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -61,9 +60,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -82,6 +87,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -102,7 +108,6 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.O
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.TitleIconButton
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.CardStyle
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.ContentCard
-import com.buzbuz.smartautoclicker.core.common.designsystem.components.dialogs.ChoiceDialog
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.dividers.HorizontalFieldDivider
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.DataDisplayField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.RadioButtonField
@@ -122,6 +127,7 @@ import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProFieldUiSt
 import com.buzbuz.smartautoclicker.feature.launcher.ui.settings.pro.ProSettingsField
 
 import java.math.BigDecimal
+import java.util.Locale
 
 import com.buzbuz.smartautoclicker.core.common.designsystem.R as DesignSystemR
 
@@ -261,8 +267,24 @@ internal fun Settings(
     onMiniHudPinnedCounterNameChanged: (String) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val proFieldRequester = remember { BringIntoViewRequester() }
     var isScrolledToPro by rememberSaveable { mutableStateOf(false) }
+    var lastShownFeedbackId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val latestFeedback = uiState?.autoAccessibility?.feedback
+    LaunchedEffect(latestFeedback) {
+        val feedback = latestFeedback ?: return@LaunchedEffect
+        if (feedback.id != 0L && lastShownFeedbackId == feedback.id) return@LaunchedEffect
+        lastShownFeedbackId = feedback.id
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(
+            message = feedback.resolveMessage(context),
+            withDismissAction = true,
+            duration = SnackbarDuration.Short,
+        )
+    }
 
     val isProShown = uiState?.pro != null
     LaunchedEffect(isProShown) {
@@ -281,6 +303,7 @@ internal fun Settings(
                 scrollBehavior = scrollBehavior,
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { contentPadding ->
         if (uiState == null) return@Scaffold
 
@@ -502,7 +525,8 @@ private fun AutoAccessibilitySection(
 
         ShizukuGrantCard(
             status = state.shizukuStatus,
-            isGranting = state.isShizukuGranting || state.grantingCommandType != null,
+            isGranting = state.isShizukuGranting,
+            isBusy = state.isShizukuGranting || state.grantingCommandType != null,
             onGrantClick = onShizukuGrantClick,
             onOpenShizukuClick = onOpenShizukuClick,
             onRefreshClick = onRefreshShizukuClick,
@@ -863,6 +887,17 @@ private fun formatCounterValue(value: Double): String {
 private const val MAX_INT_INPUT_LENGTH = 6
 private const val MAX_DECIMAL_INPUT_LENGTH = 18
 
+private fun AutoAccessibilityFeedback.resolveMessage(context: Context): String {
+    if (formatArgs.isEmpty()) return context.getString(messageRes)
+    val resolvedArgs = formatArgs.map { arg ->
+        when (arg) {
+            is FeedbackArg.Text -> arg.value
+            is FeedbackArg.Res -> context.getString(arg.resId)
+        }
+    }.toTypedArray()
+    return context.getString(messageRes, *resolvedArgs)
+}
+
 @Composable
 private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
     val (containerColor, contentColor) = when (feedback.tone) {
@@ -931,6 +966,7 @@ private fun HyperOsGuidanceCard(guidance: String) {
 private fun ShizukuGrantCard(
     status: ShizukuStatus,
     isGranting: Boolean,
+    isBusy: Boolean,
     onGrantClick: () -> Unit,
     onOpenShizukuClick: () -> Unit,
     onRefreshClick: () -> Unit,
@@ -978,6 +1014,7 @@ private fun ShizukuGrantCard(
                     LoadableButton(
                         text = stringResource(R.string.button_shizuku_grant),
                         onClick = onGrantClick,
+                        enabled = !isBusy,
                         loading = isGranting,
                         modifier = Modifier.weight(1f),
                     )
@@ -985,6 +1022,7 @@ private fun ShizukuGrantCard(
                     LoadableButton(
                         text = stringResource(R.string.button_shizuku_open),
                         onClick = onOpenShizukuClick,
+                        enabled = !isBusy,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -992,7 +1030,7 @@ private fun ShizukuGrantCard(
                 OutlinedLoadableButton(
                     text = stringResource(R.string.button_shizuku_refresh),
                     onClick = onRefreshClick,
-                    enabled = !isGranting,
+                    enabled = !isBusy,
                 )
             }
         }
@@ -1248,7 +1286,6 @@ private fun AdbCommandsCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(modifier = Modifier.width(KlickrTheme.spacing.xs))
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall,
@@ -1305,14 +1342,16 @@ private fun AdbCommandsCard(
                                     text = label,
                                     style = KlickrTheme.typography.fieldTitle,
                                 )
-                                Text(
-                                    text = item.command,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = item.command,
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                             IconButton(onClick = { onCopyCommandClick(label, item.command) }) {
                                 Icon(
@@ -1406,7 +1445,7 @@ private fun LanguageSelectorField() {
         if (appLocales.isEmpty) {
             AppLanguageOption.SYSTEM
         } else {
-            when (appLocales.get(0)?.language?.lowercase()) {
+            when (appLocales.get(0)?.language?.lowercase(Locale.ROOT)) {
                 LANGUAGE_TAG_AR -> AppLanguageOption.ARABIC
                 LANGUAGE_TAG_EN -> AppLanguageOption.ENGLISH
                 else -> AppLanguageOption.SYSTEM
@@ -1421,30 +1460,38 @@ private fun LanguageSelectorField() {
     )
 
     if (showLanguageDialog) {
-        ChoiceDialog(
-            title = stringResource(R.string.field_language_title),
-            choices = AppLanguageOption.entries,
-            onDismissClick = { showLanguageDialog = false },
-            modifier = Modifier.selectableGroup(),
-        ) { option ->
-            RadioButtonField(
-                title = stringResource(option.labelRes),
-                selected = option == selectedOption,
-                onClick = {
-                    showLanguageDialog = false
-                    val shouldApply = option != selectedOption ||
-                        (option == AppLanguageOption.SYSTEM && !appLocales.isEmpty)
-                    if (shouldApply) {
-                        val targetLocales = if (option.tag == null) {
-                            LocaleListCompat.getEmptyLocaleList()
-                        } else {
-                            LocaleListCompat.forLanguageTags(option.tag)
-                        }
-                        AppCompatDelegate.setApplicationLocales(targetLocales)
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = { Text(text = stringResource(R.string.field_language_title)) },
+            text = {
+                Column(modifier = Modifier.selectableGroup()) {
+                    AppLanguageOption.entries.forEach { option ->
+                        RadioButtonField(
+                            title = stringResource(option.labelRes),
+                            selected = option == selectedOption,
+                            onClick = {
+                                showLanguageDialog = false
+                                val shouldApply = option != selectedOption ||
+                                    (option == AppLanguageOption.SYSTEM && !appLocales.isEmpty)
+                                if (shouldApply) {
+                                    val targetLocales = if (option.tag == null) {
+                                        LocaleListCompat.getEmptyLocaleList()
+                                    } else {
+                                        LocaleListCompat.forLanguageTags(option.tag)
+                                    }
+                                    AppCompatDelegate.setApplicationLocales(targetLocales)
+                                }
+                            },
+                        )
                     }
-                },
-            )
-        }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 }
 

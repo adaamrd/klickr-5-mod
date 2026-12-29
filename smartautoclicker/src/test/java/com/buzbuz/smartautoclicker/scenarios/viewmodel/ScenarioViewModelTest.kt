@@ -408,6 +408,45 @@ class ScenarioViewModelTest {
         coVerify(exactly = 0) { mockShizukuGranter.grantPrivileges() }
         coVerify(exactly = 0) { mockWirelessGranter.grantWithPairedConnection() }
     }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded skips post-Shizuku retry when service starts during grant`() {
+        val gate = CompletableDeferred<PrivilegeGrantResult>()
+        coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
+        every { mockServiceConnection.isServiceStarted() } returnsMany listOf(false, false, true)
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.READY
+        every { mockShizukuGranter.hasPermission() } returns true
+        coEvery { mockShizukuGranter.grantPrivileges() } coAnswers { gate.await() }
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.PermissionMissing
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        gate.complete(PrivilegeGrantResult.Success())
+
+        coVerify(exactly = 1) { mockShizukuGranter.grantPrivileges() }
+        coVerify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+        coVerify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true, cooldownMs = 0L) }
+    }
+
+    @Test
+    fun `autoReconnectAccessibilityIfNeeded skips post-wireless retry when service starts during grant`() {
+        val gate = CompletableDeferred<PrivilegeGrantResult>()
+        coEvery { mockSettingsRepository.awaitAutoAccessibilityEnabled() } returns true
+        coEvery { mockSettingsRepository.awaitAutoGrantWirelessBackupEnabled() } returns true
+        every { mockServiceConnection.isServiceStarted() } returnsMany listOf(false, false, true)
+        every { mockShizukuGranter.refreshStatus() } returns ShizukuStatus.NOT_RUNNING
+        wirelessStateFlow.value = WirelessPairingState.Idle
+        coEvery { mockWirelessGranter.grantWithPairedConnection() } coAnswers { gate.await() }
+        coEvery { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) } returns
+            AutoAccessibilityEnableResult.PermissionMissing
+
+        viewModel.autoReconnectAccessibilityIfNeeded()
+        gate.complete(PrivilegeGrantResult.Success())
+
+        coVerify(exactly = 1) { mockWirelessGranter.grantWithPairedConnection() }
+        coVerify(exactly = 1) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true) }
+        coVerify(exactly = 0) { mockAutoAccessibilityEnabler.ensureEnabled(forceCycle = true, cooldownMs = 0L) }
+    }
 }
 
 private const val RESULT_CODE = 42

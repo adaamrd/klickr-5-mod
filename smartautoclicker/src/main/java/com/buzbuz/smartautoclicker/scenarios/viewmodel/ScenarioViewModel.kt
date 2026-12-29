@@ -114,7 +114,9 @@ class ScenarioViewModel @Inject constructor(
             val now = monotonicClockMs()
             if (isCooldownElapsed(lastShizukuAttemptTimestampMs, now)) {
                 lastShizukuAttemptTimestampMs = now
-                if (shizukuGranter.grantPrivileges() is PrivilegeGrantResult.Success) {
+                if (shizukuGranter.grantPrivileges() is PrivilegeGrantResult.Success &&
+                    !serviceConnection.isServiceStarted()
+                ) {
                     autoAccessibilityEnabler.ensureEnabled(forceCycle = true, cooldownMs = 0L)
                 }
             }
@@ -128,7 +130,9 @@ class ScenarioViewModel @Inject constructor(
             val now = monotonicClockMs()
             if (isCooldownElapsed(lastWirelessAttemptTimestampMs, now)) {
                 lastWirelessAttemptTimestampMs = now
-                if (wirelessGranter.grantWithPairedConnection() is PrivilegeGrantResult.Success) {
+                if (wirelessGranter.grantWithPairedConnection() is PrivilegeGrantResult.Success &&
+                    !serviceConnection.isServiceStarted()
+                ) {
                     autoAccessibilityEnabler.ensureEnabled(forceCycle = true, cooldownMs = 0L)
                 }
             }

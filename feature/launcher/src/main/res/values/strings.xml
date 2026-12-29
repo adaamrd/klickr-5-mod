@@ -147,7 +147,7 @@
     <string name="title_hyperos_security_guidance" translatable="false">HyperOS Security Restriction</string>
     <string name="message_hyperos_security_guidance" translatable="false">On HyperOS/MIUI, open Developer options → enable \"USB debugging (Security settings)\" and reboot the device before retrying.</string>
     <string name="title_adb_ashell_commands" translatable="false">aShell You / ADB Commands</string>
-    <string name="desc_adb_ashell_commands" translatable="false">Run these commands in aShell You (local Shizuku/ADB shell) or from a computer via adb shell.</string>
+    <string name="desc_adb_ashell_commands" translatable="false">Tap a permission to grant it via Shizuku when ready, or copy the command to run in aShell You or adb shell.</string>
     <string name="button_adb_copy_all" translatable="false">Copy all commands</string>
     <string name="content_desc_copy_adb_command" translatable="false">Copy command</string>
     <string name="label_adb_cmd_secure_settings" translatable="false">Grant WRITE_SECURE_SETTINGS</string>

@@ -39,11 +39,15 @@ data class ScenarioListUiState(
     val dialog: Dialog?,
     val needsConditionMigration: Boolean,
     val proGraceReminder: ProGraceReminderUiState? = null,
+    val availableTags: List<String> = emptyList(),
+    val hasPinnedScenarios: Boolean = false,
+    val isPinnedFilterActive: Boolean = false,
+    val selectedTagFilter: String? = null,
 ) {
 
     /** True when there is no scenario at all, the user can only create one. */
     val isEmpty: Boolean
-        get() = listContent.isEmpty() && type == Type.SELECTION
+        get() = listContent.isEmpty() && type == Type.SELECTION && !isPinnedFilterActive && selectedTagFilter == null
 
     /** Possible states for the ScenarioListScreen. */
     enum class Type {
@@ -57,6 +61,8 @@ data class ScenarioListUiState(
     sealed class Dialog {
         /** Ask the user to confirm the deletion of [item]. */
         data class DeleteScenario(val item: Item.ScenarioItem) : Dialog()
+        /** Edit DataStore tags attached to [item]. */
+        data class EditTags(val item: Item.ScenarioItem) : Dialog()
     }
 
     sealed class Item {
@@ -88,6 +94,10 @@ data class ScenarioListUiState(
             abstract val isEmpty: Boolean
             /** True if the row is highlighted: inserted by the last backup import, or current one in the picker. */
             abstract val highlighted: Boolean
+            /** True if the scenario is pinned to the top of the list. */
+            abstract val pinned: Boolean
+            /** Tags stored in DataStore for this scenario. */
+            abstract val tags: List<String>
 
             /** @param groups the event groups of the scenario, ordered by priority. */
             data class Smart(
@@ -99,8 +109,10 @@ data class ScenarioListUiState(
                 override val highlighted: Boolean = false,
                 val groups: List<EventGroupSummary>,
                 val eventCount: Int,
+                override val pinned: Boolean = false,
+                override val tags: List<String> = emptyList(),
             ) : ScenarioItem() {
-                override val key: String = "smart/${scenario.id.databaseId}"
+                override val key: String = scenarioMetadataKey(isSmart = true, databaseId = scenario.id.databaseId)
                 override val displayName: String = scenario.name
                 override val isEmpty: Boolean = eventCount == 0
             }
@@ -108,6 +120,7 @@ data class ScenarioListUiState(
             /**
              * @param repeatCount the number of times the actions are executed, null if infinite.
              * @param maxDurationMin the maximum duration of the scenario in minutes, null if infinite.
+             * @param estimatedDurationMs computed runtime in milliseconds, null when empty or unbounded.
              */
             data class Dumb(
                 override val scenario: DumbScenario,
@@ -121,8 +134,11 @@ data class ScenarioListUiState(
                 val pauseCount: Int,
                 val repeatCount: Int?,
                 val maxDurationMin: Int?,
+                override val pinned: Boolean = false,
+                override val tags: List<String> = emptyList(),
+                val estimatedDurationMs: Long? = null,
             ) : ScenarioItem() {
-                override val key: String = "dumb/${scenario.id.databaseId}"
+                override val key: String = scenarioMetadataKey(isSmart = false, databaseId = scenario.id.databaseId)
                 override val displayName: String = scenario.name
                 val actionCount: Int = clickCount + swipeCount + pauseCount
                 override val isEmpty: Boolean = actionCount == 0

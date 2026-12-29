@@ -180,12 +180,19 @@ class ExportViewModel @Inject constructor(
                         )
                     }
 
-                    is ExportProgress.Done -> ExportUiState.Exported(
-                        scenarioCount = progress.scenarioCount,
-                        sizeBytes = progress.file.sizeBytes ?: sizeEstimate,
-                        imageCount = imageCount,
-                        file = progress.file,
-                    )
+                    is ExportProgress.Done -> {
+                        val sizeBytes = progress.file.sizeBytes ?: sizeEstimate
+                        settingsRepository.recordBackupCompleted(
+                            timestampMs = System.currentTimeMillis(),
+                            sizeBytes = sizeBytes ?: 0L,
+                        )
+                        ExportUiState.Exported(
+                            scenarioCount = progress.scenarioCount,
+                            sizeBytes = sizeBytes,
+                            imageCount = imageCount,
+                            file = progress.file,
+                        )
+                    }
 
                     is ExportProgress.Error -> ExportUiState.Failed(
                         scenarioCount = keys.size,

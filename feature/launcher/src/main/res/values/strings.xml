@@ -182,4 +182,19 @@
     <string name="label_wireless_pair_code" translatable="false">6-digit pairing code</string>
     <string name="helper_wireless_pair_code" translatable="false">Shown under Wireless debugging → Pair device with pairing code.</string>
 
+    <!-- Launcher Polish: Creation placeholder, Pins & Tags (S3.6) -->
+    <string name="placeholder_scenario_name" translatable="false">e.g. eFootball Auto-Match</string>
+    <string name="error_scenario_name_empty" translatable="false">Enter a scenario name</string>
+    <string name="filter_pinned_scenarios" translatable="false">Pinned</string>
+    <string name="content_desc_pin_scenario" translatable="false">Pin %1$s</string>
+    <string name="content_desc_unpin_scenario" translatable="false">Unpin %1$s</string>
+    <string name="content_desc_scenario_pinned" translatable="false">Pinned</string>
+    <string name="button_scenario_edit_tags" translatable="false">Edit tags</string>
+    <string name="dialog_title_edit_tags" translatable="false">Edit tags</string>
+    <string name="input_field_label_scenario_tags" translatable="false">Tags (comma-separated)</string>
+    <string name="placeholder_scenario_tags" translatable="false">e.g. eFootball, Daily, Farm</string>
+    <string name="helper_scenario_tags" translatable="false">Separate tags with commas. Leave blank to clear.</string>
+    <string name="message_empty_filtered_scenarios" translatable="false">No scenarios match the selected filter.</string>
+    <string name="button_clear_scenario_filters" translatable="false">Clear filters</string>
+
 </resources>

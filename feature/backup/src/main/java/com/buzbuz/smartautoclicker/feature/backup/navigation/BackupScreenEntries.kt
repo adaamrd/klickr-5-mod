@@ -16,6 +16,9 @@
  */
 package com.buzbuz.smartautoclicker.feature.backup.navigation
 
+import androidx.compose.runtime.getValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -25,6 +28,7 @@ import com.buzbuz.smartautoclicker.core.common.navigation.BackupRoute
 import com.buzbuz.smartautoclicker.core.common.navigation.ScreenEntries
 import com.buzbuz.smartautoclicker.feature.backup.ui.export.ExportScreen
 import com.buzbuz.smartautoclicker.feature.backup.ui.home.BackupHomeScreen
+import com.buzbuz.smartautoclicker.feature.backup.ui.home.BackupHomeViewModel
 import com.buzbuz.smartautoclicker.feature.backup.ui.importing.ImportScreen
 import com.buzbuz.smartautoclicker.feature.backup.ui.importing.rememberBackupFilePicker
 
@@ -44,6 +48,8 @@ internal class BackupScreenEntries @Inject constructor() : ScreenEntries {
 
     override fun NavGraphBuilder.register(navController: NavController) {
         composable<BackupRoute> {
+            val viewModel: BackupHomeViewModel = hiltViewModel()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val pickBackupFile = rememberBackupFilePicker { fileUri ->
                 navController.navigate(ImportRoute(fileUri.toString()))
             }
@@ -52,6 +58,7 @@ internal class BackupScreenEntries @Inject constructor() : ScreenEntries {
                 onNavigateUp = dropUnlessResumed { navController.popBackStack<BackupRoute>(inclusive = true) },
                 onExportClick = dropUnlessResumed { navController.navigate(ExportRoute) },
                 onImportClick = dropUnlessResumed(block = pickBackupFile),
+                uiState = uiState,
             )
         }
         composable<ExportRoute> {

@@ -314,6 +314,7 @@ class ExportViewModelTest {
             ExportUiState.Exported(scenarioCount = 1, sizeBytes = 1_234L, imageCount = 4, file = file),
             viewModel.uiState.value,
         )
+        verify(exactly = 1) { mockSettingsRepository.recordBackupCompleted(match { it > 0L }, 1_234L) }
     }
 
     @Test
@@ -326,6 +327,7 @@ class ExportViewModelTest {
         val state = viewModel.uiState.value as ExportUiState.Exported
         assertEquals(1_000L, state.sizeBytes)
         assertEquals(0, state.imageCount)
+        verify(exactly = 1) { mockSettingsRepository.recordBackupCompleted(match { it > 0L }, 1_000L) }
     }
 
     @Test
@@ -338,6 +340,7 @@ class ExportViewModelTest {
             ExportUiState.Failed(scenarioCount = 1, sizeBytes = 1_000L, cause = BackupError.NO_SPACE),
             viewModel.uiState.value,
         )
+        verify(exactly = 0) { mockSettingsRepository.recordBackupCompleted(any(), any()) }
 
         viewModel.retry()
         val state = selectingState()

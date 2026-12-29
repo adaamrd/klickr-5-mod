@@ -17,30 +17,40 @@
 package com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.creation
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,7 +62,7 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.I
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.CardStyle
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.ContentCard
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.dialogs.DialogScaffold
-import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.TextInputField
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.rememberSyncedTextFieldState
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ScreenPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 
@@ -113,12 +123,10 @@ internal fun ScenarioCreationDialog(
                 .padding(horizontal = KlickrTheme.spacing.l, vertical = KlickrTheme.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.l),
         ) {
-            TextInputField(
+            ScenarioNameInputField(
                 value = uiState.name,
                 onValueChange = onNameChanged,
-                label = stringResource(R.string.input_field_label_scenario_name),
                 isError = uiState.nameError,
-                inputTransformation = InputTransformation.maxLengthReject(integerResource(R.integer.name_max_length)),
             )
 
             ScenarioType.entries.forEach { type ->
@@ -132,6 +140,51 @@ internal fun ScenarioCreationDialog(
             }
         }
     }
+}
+
+@Composable
+private fun ScenarioNameInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    isError: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val state = rememberSyncedTextFieldState(value, onValueChange, interactionSource)
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(focusRequester) {
+        focusRequester.requestFocus()
+    }
+
+    OutlinedTextField(
+        state = state,
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester),
+        label = { Text(text = stringResource(R.string.input_field_label_scenario_name)) },
+        placeholder = { Text(text = stringResource(R.string.placeholder_scenario_name)) },
+        trailingIcon =
+            if (state.text.isNotEmpty()) {
+                {
+                    IconButton(onClick = { state.clearText() }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ds_ic_clear),
+                            contentDescription = stringResource(R.string.ds_content_desc_clear_text),
+                        )
+                    }
+                }
+            } else null,
+        supportingText =
+            if (isError) {
+                { Text(text = stringResource(R.string.error_scenario_name_empty)) }
+            } else null,
+        isError = isError,
+        inputTransformation = InputTransformation.maxLengthReject(integerResource(R.integer.name_max_length)),
+        keyboardOptions = CreationKeyboardOptions,
+        lineLimits = TextFieldLineLimits.SingleLine,
+        interactionSource = interactionSource,
+    )
 }
 
 @Composable
@@ -181,6 +234,7 @@ private fun ScenarioTypeCard(
     }
 }
 
+private val CreationKeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
 private val SelectedCardBorderWidth = 2.dp
 
 @ScreenPreviews
@@ -189,11 +243,11 @@ private fun ScenarioCreationDialogPreview() {
     KlickrTheme(dynamicColor = false) {
         ScenarioCreationDialog(
             uiState = ScenarioCreationUiState(
-                name = "New scenario",
+                name = "",
                 nameError = false,
                 selectedType = ScenarioType.SMART,
                 showPaidLimitationWarning = true,
-                canBeSaved = true,
+                canBeSaved = false,
                 isCreated = false,
             ),
             onSaveClicked = {},

@@ -22,14 +22,26 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
@@ -64,6 +77,7 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ScreenPrevie
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 import com.buzbuz.smartautoclicker.core.settings.domain.model.ScenarioSortType
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.dialogs.DeleteScenarioDialog
+import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.dialogs.ScenarioTagsDialog
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.items.ProGraceBanner
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.items.ScenarioRow
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.items.previewDumbScenarioItem
@@ -135,12 +149,27 @@ fun ScenarioListScreen(
         onSortOrderClick = viewModel::updateSortOrder,
         onProSettingsClick = dropUnlessResumed(block = onProSettingsClicked),
         onProReminderDismissClick = viewModel::dismissProGraceReminder,
+        onPinClick = { item -> viewModel.toggleScenarioPinned(item.key) },
+        onEditTagsClick = viewModel::requestEditTags,
+        onPinnedFilterClick = viewModel::togglePinnedFilter,
+        onTagFilterClick = viewModel::selectTagFilter,
+        onClearFiltersClick = viewModel::clearMetadataFilters,
     )
 
     when (val dialog = uiState?.dialog) {
         is ScenarioListUiState.Dialog.DeleteScenario -> DeleteScenarioDialog(
             scenarioName = dialog.item.displayName,
             onConfirm = viewModel::confirmScenarioDeletion,
+            onDismiss = viewModel::dismissDialog,
+        )
+
+        is ScenarioListUiState.Dialog.EditTags -> ScenarioTagsDialog(
+            scenarioName = dialog.item.displayName,
+            initialTags = dialog.item.tags,
+            onSave = { tags ->
+                viewModel.setScenarioTags(dialog.item.key, tags)
+                viewModel.dismissDialog()
+            },
             onDismiss = viewModel::dismissDialog,
         )
 
@@ -173,6 +202,11 @@ internal fun ScenarioList(
     onProSettingsClick: () -> Unit,
     onProReminderDismissClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPinClick: (Item.ScenarioItem) -> Unit = {},
+    onEditTagsClick: (Item.ScenarioItem) -> Unit = {},
+    onPinnedFilterClick: () -> Unit = {},
+    onTagFilterClick: (String) -> Unit = {},
+    onClearFiltersClick: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val fabScrollConnection = remember { HideOnScrollConnection() }
@@ -197,11 +231,16 @@ internal fun ScenarioList(
     }
 
     val proGraceReminder = uiState?.proGraceReminder
+    val showMetadataFilterBar = uiState != null && (uiState.hasPinnedScenarios || uiState.availableTags.isNotEmpty())
+    val showEmptyFilterNotice = uiState != null &&
+        uiState.listContent.none { it is Item.ScenarioItem } &&
+        (uiState.isPinnedFilterActive || uiState.selectedTagFilter != null)
+    val hasHeader = proGraceReminder != null || showMetadataFilterBar || showEmptyFilterNotice
 
     FirstItemChangedEffect(
         items = uiState?.listContent,
         gridState = gridState,
-        hasHeader = proGraceReminder != null,
+        hasHeader = hasHeader,
         onSortRowShown = {
             coroutineScope.launch {
                 // The grid ignores requestScrollToItem if it is scrolled with its first item still visible
@@ -267,16 +306,49 @@ internal fun ScenarioList(
                 onSmartChipClick = onSmartChipClick,
                 onDumbChipClick = onDumbChipClick,
                 onSortOrderClick = onSortOrderClick,
-                header = proGraceReminder?.let { reminder ->
+                header = if (hasHeader) {
                     { headerModifier ->
-                        ProGraceBanner(
-                            reminder = reminder,
-                            onSettingsClick = onProSettingsClick,
-                            onDismissClick = onProReminderDismissClick,
+                        Column(
                             modifier = headerModifier,
-                        )
+                            verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xs),
+                        ) {
+                            if (proGraceReminder != null) {
+                                ProGraceBanner(
+                                    reminder = proGraceReminder,
+                                    onSettingsClick = onProSettingsClick,
+                                    onDismissClick = onProReminderDismissClick,
+                                )
+                            }
+                            if (showMetadataFilterBar) {
+                                ScenarioMetadataFilterBar(
+                                    hasPinnedScenarios = uiState.hasPinnedScenarios,
+                                    isPinnedFilterActive = uiState.isPinnedFilterActive,
+                                    availableTags = uiState.availableTags,
+                                    selectedTagFilter = uiState.selectedTagFilter,
+                                    onPinnedFilterClick = onPinnedFilterClick,
+                                    onTagFilterClick = onTagFilterClick,
+                                )
+                            }
+                            if (showEmptyFilterNotice) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.message_empty_filtered_scenarios),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = onClearFiltersClick) {
+                                        Text(text = stringResource(R.string.button_clear_scenario_filters))
+                                    }
+                                }
+                            }
+                        }
                     }
-                },
+                } else null,
             ) { item, position, itemModifier ->
                 ScenarioRow(
                     item = item,
@@ -287,9 +359,55 @@ internal fun ScenarioList(
                     onCopyClick = dropUnlessResumed { onCopyClick(item) },
                     onTileClick = dropUnlessResumed { onTileClick(item) },
                     onDeleteClick = { onDeleteClick(item) },
+                    onPinClick = { onPinClick(item) },
+                    onEditTagsClick = { onEditTagsClick(item) },
                     modifier = itemModifier,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ScenarioMetadataFilterBar(
+    hasPinnedScenarios: Boolean,
+    isPinnedFilterActive: Boolean,
+    availableTags: List<String>,
+    selectedTagFilter: String?,
+    onPinnedFilterClick: () -> Unit,
+    onTagFilterClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasPinnedScenarios) {
+            item(key = "filter_pinned") {
+                FilterChip(
+                    selected = isPinnedFilterActive,
+                    onClick = onPinnedFilterClick,
+                    label = { Text(text = stringResource(R.string.filter_pinned_scenarios)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(
+                                if (isPinnedFilterActive) R.drawable.ic_pin_filled else R.drawable.ic_pin_outline
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                        )
+                    },
+                )
+            }
+        }
+
+        items(items = availableTags, key = { tag -> "tag_$tag" }) { tag ->
+            FilterChip(
+                selected = selectedTagFilter == tag,
+                onClick = { onTagFilterClick(tag) },
+                label = { Text(text = tag) },
+            )
         }
     }
 }

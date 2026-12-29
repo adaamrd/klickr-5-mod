@@ -27,6 +27,12 @@
     <string name="backup_home_import_desc">Open a Klick\'r backup, review its content, then add it to your list.</string>
     <string name="backup_home_import_button">Select a backup file</string>
     <string name="backup_home_size_note">Condition images are included, so smart scenarios can make large backups.</string>
+    <string name="backup_home_status_title" translatable="false">Backup status</string>
+    <string name="backup_home_last_backup_label" translatable="false">Last backup</string>
+    <string name="backup_home_last_backup_never" translatable="false">Never</string>
+    <string name="backup_home_estimated_size_label" translatable="false">Estimated export size</string>
+    <string name="backup_home_estimate_calculating" translatable="false">Calculating…</string>
+    <string name="backup_home_estimate_unavailable" translatable="false">Unavailable</string>
 
     <!-- Export selection -->
     <plurals name="backup_export_selected_count">

@@ -17,11 +17,14 @@
 package com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.items
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -37,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -45,6 +49,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
@@ -54,8 +60,9 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.domain.formatters.maxDurationText
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.ScenarioListUiState.Item.ScenarioItem
+import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.dumbDurationLabel
 
-/** Details of a scenario: its content, then the actions on it. */
+/** Details of a scenario: its content, tags, then the actions on it. */
 @Composable
 internal fun ScenarioDetails(
     item: ScenarioItem,
@@ -64,6 +71,7 @@ internal fun ScenarioDetails(
     onTileClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onEditTagsClick: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -92,6 +100,14 @@ internal fun ScenarioDetails(
             }
         }
 
+        ScenarioTagsRow(
+            tags = item.tags,
+            onEditTagsClick = onEditTagsClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = KlickrTheme.spacing.l),
+        )
+
         ScenarioActionBar(
             isTileScenario = item.tileSlot != null,
             onRenameClick = onRenameClick,
@@ -101,6 +117,80 @@ internal fun ScenarioDetails(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = KlickrTheme.spacing.l),
+        )
+    }
+}
+
+/** Compact row displaying existing DataStore tags alongside an edit trigger. */
+@Composable
+private fun ScenarioTagsRow(
+    tags: List<String>,
+    onEditTagsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tags.forEach { tag ->
+            ScenarioTagPill(tag = tag)
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(TagChipShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .clickable(role = Role.Button, onClick = onEditTagsClick)
+                .heightIn(min = TagChipHeight)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_edit),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = stringResource(R.string.button_scenario_edit_tags),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Small read-only pill for a scenario tag. */
+@Composable
+internal fun ScenarioTagPill(
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    BoxChip(text = tag, modifier = modifier)
+}
+
+@Composable
+private fun BoxChip(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.secondaryContainer, TagChipShape)
+            .heightIn(min = TagChipHeight)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -146,10 +236,21 @@ private fun LazyListScope.actionChips(scenario: ScenarioItem.Dumb) {
             text = countText(R.plurals.item_scenario_pause_count, scenario.pauseCount.toLong()),
         )
     }
+    val estimatedMs = scenario.estimatedDurationMs
+    val duplicatesMaxCap = scenario.maxDurationMin != null && estimatedMs == scenario.maxDurationMin * 60_000L
+    if (estimatedMs != null && estimatedMs > 0L && !duplicatesMaxCap) item(key = "estimated_duration") {
+        ScenarioIconChip(
+            icon = R.drawable.ic_timer,
+            text = dumbDurationLabel(estimatedMs, scenario.maxDurationMin),
+        )
+    }
     if (scenario.maxDurationMin != null) item(key = "duration") {
         ScenarioIconChip(icon = R.drawable.ic_timer, text = maxDurationText(scenario.maxDurationMin))
     }
 }
+
+private val TagChipShape = RoundedCornerShape(8.dp)
+private val TagChipHeight = 26.dp
 
 @Composable
 private fun EmptyScenarioInfo(text: String, modifier: Modifier = Modifier) {

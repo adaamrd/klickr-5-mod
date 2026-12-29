@@ -16,6 +16,8 @@
  */
 package com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list
 
+import android.graphics.Point
+
 import com.buzbuz.smartautoclicker.core.base.identifier.Identifier
 import com.buzbuz.smartautoclicker.core.common.backup.ImportedScenariosHolder
 import com.buzbuz.smartautoclicker.core.common.backup.model.ScenarioKey
@@ -26,6 +28,7 @@ import com.buzbuz.smartautoclicker.core.domain.SmartRepository
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventGroupSummary
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.dumb.domain.IDumbRepository
+import com.buzbuz.smartautoclicker.core.dumb.domain.model.DumbAction
 import com.buzbuz.smartautoclicker.core.dumb.domain.model.DumbScenario
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.settings.domain.model.ScenarioSortType
@@ -76,6 +79,8 @@ class ScenarioListViewModelTest {
     private val importedScenariosFlow = MutableStateFlow<Set<ScenarioKey>>(emptySet())
     private val proStatusFlow = MutableStateFlow<ProStatus>(ProStatus.NotPurchased(price = "4,99 €"))
     private val proGraceReminderDismissedAtFlow = MutableStateFlow(0L)
+    private val pinnedScenarioKeysFlow = MutableStateFlow<Set<String>>(emptySet())
+    private val scenarioTagsFlow = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     /** The number of scenarios hidden by the filters. */
     private var hiddenScenarioCount = 0
 
@@ -115,6 +120,8 @@ class ScenarioListViewModelTest {
         every { mockSettingsRepository.setProGraceReminderDismissedAt(any()) } answers {
             proGraceReminderDismissedAtFlow.value = firstArg()
         }
+        every { mockSettingsRepository.pinnedScenarioKeysFlow } returns pinnedScenarioKeysFlow
+        every { mockSettingsRepository.scenarioTagsFlow } returns scenarioTagsFlow
 
         viewModel = ScenarioListViewModel(
             ioDispatcher = testDispatcher,
@@ -536,6 +543,175 @@ class ScenarioListViewModelTest {
         proStatusFlow.value = gracePeriod(graceEndMs = nowMs + 3.days.inWholeMilliseconds)
 
         assertEquals(ProGraceReminderUiState(nowMs + 3.days.inWholeMilliseconds), currentState().proGraceReminder)
+    }
+
+    // endregion
+
+    // region pins, tags, filters, and computed duration
+
+    @Test
+    fun `pinned scenarios are sorted first preserving relative order`() = runTest {
+        collectUiState()
+        listItemsFlow.value = listOf(
+            SORT_ITEM,
+            smartItem(id = 1, name = "Alpha"),
+            dumbItem(id = 2, name = "Bravo"),
+            smartItem(id = 3, name = "Charlie"),
+            dumbItem(id = 4, name = "Delta"),
+        )
+        pinnedScenarioKeysFlow.value = setOf("dumb/4", "dumb/2")
+
+        assertEquals(
+            listOf("dumb/2", "dumb/4", "smart/1", "smart/3"),
+            scenarioItems().map { it.key },
+        )
+        assertEquals(SORT_ITEM, currentState().listContent.first())
+        assertTrue(currentState().hasPinnedScenarios)
+    }
+
+    @Test
+    fun `pinned filter shows only pinned scenarios and deactivates when none remain`() = runTest {
+        collectUiState()
+        listItemsFlow.value = listOf(smartItem(id = 1), dumbItem(id = 2))
+        pinnedScenarioKeysFlow.value = setOf("dumb/2")
+
+        viewModel.togglePinnedFilter()
+        assertTrue(currentState().isPinnedFilterActive)
+        assertEquals(listOf("dumb/2"), scenarioItems().map { it.key })
+
+        pinnedScenarioKeysFlow.value = emptySet()
+        assertFalse(currentState().hasPinnedScenarios)
+        assertFalse(currentState().isPinnedFilterActive)
+        assertEquals(listOf("smart/1", "dumb/2"), scenarioItems().map { it.key })
+    }
+
+    @Test
+    fun `pin and tag metadata isolate smart and dumb scenarios with the same id`() = runTest {
+        collectUiState()
+        listItemsFlow.value = listOf(smartItem(id = 1), dumbItem(id = 1))
+        pinnedScenarioKeysFlow.value = setOf("dumb/1")
+        scenarioTagsFlow.value = mapOf(
+            "smart/1" to listOf("SmartOnly"),
+            "dumb/1" to listOf("DumbOnly"),
+        )
+
+        val smart = scenarioItem("smart/1")
+        val dumb = scenarioItem("dumb/1")
+        assertFalse(smart.pinned)
+        assertTrue(dumb.pinned)
+        assertEquals(listOf("SmartOnly"), smart.tags)
+        assertEquals(listOf("DumbOnly"), dumb.tags)
+    }
+
+    @Test
+    fun `toggleScenarioPinned delegates namespaced key to settingsRepository`() {
+        viewModel.toggleScenarioPinned("smart/7")
+
+        verify(exactly = 1) { mockSettingsRepository.toggleScenarioPinned("smart/7") }
+    }
+
+    @Test
+    fun `setScenarioTags trims deduplicates and drops blanks before saving`() {
+        viewModel.setScenarioTags("dumb/3", listOf("  eFootball ", "", "Daily", "eFootball", "  "))
+
+        verify(exactly = 1) {
+            mockSettingsRepository.setScenarioTags("dumb/3", listOf("eFootball", "Daily"))
+        }
+    }
+
+    @Test
+    fun `availableTags are unique and sorted case-insensitively and tag filter toggles`() = runTest {
+        collectUiState()
+        listItemsFlow.value = listOf(smartItem(id = 1), dumbItem(id = 2), smartItem(id = 3))
+        scenarioTagsFlow.value = mapOf(
+            "smart/1" to listOf("zeta", "Daily"),
+            "dumb/2" to listOf("alpha", "Daily"),
+            "smart/3" to listOf("Beta"),
+        )
+
+        assertEquals(listOf("alpha", "Beta", "Daily", "zeta"), currentState().availableTags)
+
+        viewModel.selectTagFilter("Daily")
+        assertEquals("Daily", currentState().selectedTagFilter)
+        assertEquals(listOf("smart/1", "dumb/2"), scenarioItems().map { it.key })
+
+        viewModel.selectTagFilter("Daily")
+        assertNull(currentState().selectedTagFilter)
+        assertEquals(listOf("smart/1", "dumb/2", "smart/3"), scenarioItems().map { it.key })
+    }
+
+    @Test
+    fun `combined pinned and tag filters keep list non-empty when intersection is empty`() = runTest {
+        collectUiState()
+        listItemsFlow.value = listOf(smartItem(id = 1), dumbItem(id = 2))
+        pinnedScenarioKeysFlow.value = setOf("smart/1")
+        scenarioTagsFlow.value = mapOf("dumb/2" to listOf("Farm"))
+
+        viewModel.togglePinnedFilter()
+        viewModel.selectTagFilter("Farm")
+
+        assertTrue(scenarioItems().isEmpty())
+        assertFalse(currentState().isEmpty)
+
+        viewModel.clearMetadataFilters()
+        assertFalse(currentState().isPinnedFilterActive)
+        assertNull(currentState().selectedTagFilter)
+        assertEquals(listOf("smart/1", "dumb/2"), scenarioItems().map { it.key })
+    }
+
+    @Test
+    fun `requestEditTags opens EditTags dialog and dismissDialog removes it`() = runTest {
+        collectUiState()
+        val item = smartItem(id = 1)
+
+        viewModel.requestEditTags(item)
+        assertEquals(ScenarioListUiState.Dialog.EditTags(item), currentState().dialog)
+
+        viewModel.dismissDialog()
+        assertNull(currentState().dialog)
+    }
+
+    @Test
+    fun `dumb scenario card maps computed duration and smart card preserves group and event counts`() = runTest {
+        collectUiState()
+        val click = DumbAction.DumbClick(
+            id = Identifier(databaseId = 1),
+            scenarioId = Identifier(databaseId = 2),
+            name = "Tap",
+            repeatCount = 4,
+            isRepeatInfinite = false,
+            repeatDelayMs = 200L,
+            position = mockk<Point>(),
+            pressDurationMs = 50L,
+        ) // 4 * (50 + 200) = 1000ms
+        val pause = DumbAction.DumbPause(
+            id = Identifier(databaseId = 2),
+            scenarioId = Identifier(databaseId = 2),
+            name = "Wait",
+            pauseDurationMs = 1_500L,
+        ) // 1500ms; total per cycle 2500ms * repeatCount 2 = 5000ms
+        val dumbWithActions = dumbItem(id = 2).let { item ->
+            item.copy(
+                scenario = item.scenario.copy(dumbActions = listOf(click, pause), repeatCount = 2),
+                clickCount = 1,
+                pauseCount = 1,
+                repeatCount = 2,
+            )
+        }
+        val smartWithGroups = smartItem(id = 1).copy(
+            groups = listOf(
+                EventGroupSummary(id = Identifier(databaseId = 1), name = "Match", eventCount = 3),
+                EventGroupSummary(id = Identifier(databaseId = 2), name = "Reward", eventCount = 2),
+            ),
+            eventCount = 5,
+        )
+        listItemsFlow.value = listOf(smartWithGroups, dumbWithActions)
+
+        val mappedDumb = scenarioItem("dumb/2") as Item.ScenarioItem.Dumb
+        val mappedSmart = scenarioItem("smart/1") as Item.ScenarioItem.Smart
+        assertEquals(5_000L, mappedDumb.estimatedDurationMs)
+        assertEquals(2, mappedSmart.groups.size)
+        assertEquals(5, mappedSmart.eventCount)
     }
 
     // endregion

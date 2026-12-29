@@ -27,6 +27,9 @@ import com.buzbuz.smartautoclicker.core.common.qstile.domain.QSTileRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.ScenarioListUiState
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.ScenarioListUiState.Item
+import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.computeDumbScenarioDurationMs
+import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.normalizeScenarioTags
+import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.scenarioMetadataKey
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.toGraceReminder
 import com.buzbuz.smartautoclicker.core.domain.SmartRepository
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
@@ -75,17 +78,34 @@ class ScenarioListViewModel @Inject constructor(
     /** The dialog currently displayed. Null if there is none. */
     private val dialog = MutableStateFlow<ScenarioListUiState.Dialog?>(null)
 
+    /** Whether only pinned scenarios are displayed. */
+    private val filterByPinned = MutableStateFlow(false)
+
+    /** Currently selected DataStore tag filter, or null for all tags. */
+    private val selectedTag = MutableStateFlow<String?>(null)
+
+    private val metadataFilterState = combine(
+        settingsRepository.pinnedScenarioKeysFlow,
+        settingsRepository.scenarioTagsFlow,
+        filterByPinned,
+        selectedTag,
+    ) { pinnedKeys, tagsByKey, pinnedOnly, activeTag ->
+        MetadataFilterState(
+            pinnedKeys = pinnedKeys,
+            tagsByKey = tagsByKey,
+            pinnedOnly = pinnedOnly,
+            activeTag = activeTag,
+        )
+    }
+
     private val listContent = combine(
         uiStateType,
         filteredScenarioListUseCase(searchQuery),
         expandedOverrides,
         importedScenariosHolder.importedScenarios.map { keys -> keys.mapTo(HashSet()) { it.toItemKey() } },
-    ) { stateType, scenarioList, expanded, importedKeys ->
-        ListContent(
-            type = stateType,
-            isSearchAvailable = scenarioList.items.isNotEmpty(),
-            displayedItems = scenarioList.toDisplayedItems(expanded, importedKeys),
-        )
+        metadataFilterState,
+    ) { stateType, scenarioList, expanded, importedKeys, metadata ->
+        scenarioList.toListContent(stateType, expanded, importedKeys, metadata)
     }
 
     private val proGraceReminder = combine(
@@ -109,6 +129,10 @@ class ScenarioListViewModel @Inject constructor(
             dialog = currentDialog,
             needsConditionMigration = needsMigration,
             proGraceReminder = graceReminder,
+            availableTags = content.availableTags,
+            hasPinnedScenarios = content.hasPinnedScenarios,
+            isPinnedFilterActive = content.isPinnedFilterActive,
+            selectedTagFilter = content.selectedTagFilter,
         )
     }.stateIn(
         viewModelScope,
@@ -149,6 +173,37 @@ class ScenarioListViewModel @Inject constructor(
 
     fun updateSmartVisible(show: Boolean) {
         settingsRepository.setScenarioSortShowSmart(show)
+    }
+
+    /** Toggle pinned state for the given namespaced scenario key (`"smart/<id>"` or `"dumb/<id>"`). */
+    fun toggleScenarioPinned(scenarioKey: String) {
+        settingsRepository.toggleScenarioPinned(scenarioKey)
+    }
+
+    /** Normalize and persist DataStore tags for the given namespaced scenario key. */
+    fun setScenarioTags(scenarioKey: String, tags: List<String>) {
+        settingsRepository.setScenarioTags(scenarioKey, normalizeScenarioTags(tags))
+    }
+
+    /** Toggle the `"Pinned"` filter chip. */
+    fun togglePinnedFilter() {
+        filterByPinned.update { !it }
+    }
+
+    /** Toggle or set the active tag filter chip. Tapping the already active tag clears it. */
+    fun selectTagFilter(tag: String?) {
+        selectedTag.update { current -> if (tag == null || current == tag) null else tag }
+    }
+
+    /** Clear both pinned and tag filters. */
+    fun clearMetadataFilters() {
+        filterByPinned.value = false
+        selectedTag.value = null
+    }
+
+    /** Open the lightweight tag editor dialog for [item]. */
+    fun requestEditTags(item: Item.ScenarioItem) {
+        dialog.value = ScenarioListUiState.Dialog.EditTags(item)
     }
 
     /** Expand or collapse the details of a scenario. */
@@ -203,33 +258,73 @@ class ScenarioListViewModel @Inject constructor(
     }
 
     /** A scenario alone is expanded by default, to show that the rows can be. */
-    private fun FilteredScenarioList.toDisplayedItems(
+    private fun FilteredScenarioList.toListContent(
+        stateType: ScenarioListUiState.Type,
         overrides: Map<String, Boolean>,
         importedKeys: Set<String>,
-    ): List<Item> =
-        items.map { item ->
+        metadata: MetadataFilterState,
+    ): ListContent {
+        val headerItems = items.filterNot { it is Item.ScenarioItem }
+        val enrichedScenarios = items.filterIsInstance<Item.ScenarioItem>().map { item ->
             when (item) {
                 is Item.ScenarioItem.Dumb -> item.copy(
                     expanded = overrides[item.key] ?: (totalCount == 1),
                     highlighted = item.key in importedKeys,
+                    pinned = item.key in metadata.pinnedKeys,
+                    tags = metadata.tagsByKey[item.key].orEmpty(),
+                    estimatedDurationMs = computeDumbScenarioDurationMs(item.scenario),
                 )
                 is Item.ScenarioItem.Smart -> item.copy(
                     expanded = overrides[item.key] ?: (totalCount == 1),
                     highlighted = item.key in importedKeys,
+                    pinned = item.key in metadata.pinnedKeys,
+                    tags = metadata.tagsByKey[item.key].orEmpty(),
                 )
-                else -> item
             }
         }
+
+        val hasPinned = enrichedScenarios.any { it.pinned }
+        val availableTags = enrichedScenarios
+            .flatMap { it.tags }
+            .distinct()
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        val effectivePinnedOnly = metadata.pinnedOnly && hasPinned
+        val effectiveTag = metadata.activeTag?.takeIf { it in availableTags }
+
+        val displayedScenarios = enrichedScenarios
+            .filter { item ->
+                (!effectivePinnedOnly || item.pinned) && (effectiveTag == null || effectiveTag in item.tags)
+            }
+            .sortedByDescending { it.pinned }
+
+        return ListContent(
+            type = stateType,
+            isSearchAvailable = items.isNotEmpty(),
+            displayedItems = headerItems + displayedScenarios,
+            availableTags = availableTags,
+            hasPinnedScenarios = hasPinned,
+            isPinnedFilterActive = effectivePinnedOnly,
+            selectedTagFilter = effectiveTag,
+        )
+    }
 }
 
 private fun ScenarioKey.toItemKey(): String =
-    when (type) {
-        ScenarioKey.Type.SMART -> "smart/$id"
-        ScenarioKey.Type.DUMB -> "dumb/$id"
-    }
+    scenarioMetadataKey(isSmart = type == ScenarioKey.Type.SMART, databaseId = id)
+
+private data class MetadataFilterState(
+    val pinnedKeys: Set<String>,
+    val tagsByKey: Map<String, List<String>>,
+    val pinnedOnly: Boolean,
+    val activeTag: String?,
+)
 
 private data class ListContent(
     val type: ScenarioListUiState.Type,
     val isSearchAvailable: Boolean,
     val displayedItems: List<Item>,
+    val availableTags: List<String>,
+    val hasPinnedScenarios: Boolean,
+    val isPinnedFilterActive: Boolean,
+    val selectedTagFilter: String?,
 )

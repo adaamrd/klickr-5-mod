@@ -18,7 +18,6 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.creation
 
 import android.content.Context
 
-import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.UserBillingState
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.CreateScenarioUseCase
@@ -65,7 +64,6 @@ class ScenarioCreationViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
 
-        every { mockContext.getString(R.string.default_scenario_name) } returns DEFAULT_NAME
         every { mockRevenueRepository.userBillingState } returns userBillingStateFlow
         coEvery { mockCreateScenarioUseCase(any(), any(), any()) } just runs
 
@@ -78,13 +76,13 @@ class ScenarioCreationViewModelTest {
     }
 
     @Test
-    fun `initial state is a smart scenario with the default name`() {
+    fun `initial state is a smart scenario with an empty name and save disabled`() {
         val state = viewModel.uiState.value
 
-        assertEquals(DEFAULT_NAME, state.name)
+        assertEquals("", state.name)
         assertFalse(state.nameError)
         assertEquals(ScenarioType.SMART, state.selectedType)
-        assertTrue(state.canBeSaved)
+        assertFalse(state.canBeSaved)
         assertFalse(state.isCreated)
     }
 
@@ -104,17 +102,30 @@ class ScenarioCreationViewModelTest {
     }
 
     @Test
-    fun `setName updates the name`() = runTest {
+    fun `setName updates the name and enables save when non-blank`() = runTest {
         collectUiState()
         viewModel.setName("My scenario")
 
-        assertEquals("My scenario", viewModel.uiState.value.name)
+        val state = viewModel.uiState.value
+        assertEquals("My scenario", state.name)
+        assertFalse(state.nameError)
+        assertTrue(state.canBeSaved)
     }
 
     @Test
     fun `empty name is in error and can't be saved`() = runTest {
         collectUiState()
         viewModel.setName("")
+
+        val state = viewModel.uiState.value
+        assertTrue(state.nameError)
+        assertFalse(state.canBeSaved)
+    }
+
+    @Test
+    fun `whitespace only name is in error and can't be saved`() = runTest {
+        collectUiState()
+        viewModel.setName("   ")
 
         val state = viewModel.uiState.value
         assertTrue(state.nameError)
@@ -151,6 +162,7 @@ class ScenarioCreationViewModelTest {
         viewModel.createScenario()
 
         coVerify(exactly = 0) { mockCreateScenarioUseCase(any(), any(), any()) }
+        assertTrue(viewModel.uiState.value.nameError)
         assertFalse(viewModel.uiState.value.isCreated)
     }
 
@@ -159,6 +171,7 @@ class ScenarioCreationViewModelTest {
         val creation = CompletableDeferred<Unit>()
         coEvery { mockCreateScenarioUseCase(any(), any(), any()) } coAnswers { creation.await() }
         collectUiState()
+        viewModel.setName("My scenario")
 
         viewModel.createScenario()
         val creatingState = viewModel.uiState.value
@@ -176,5 +189,3 @@ class ScenarioCreationViewModelTest {
         backgroundScope.launch(testDispatcher) { viewModel.uiState.collect {} }
     }
 }
-
-private const val DEFAULT_NAME = "Default name"

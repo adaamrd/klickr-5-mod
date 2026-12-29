@@ -48,6 +48,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.appbar.AppTopBar
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.CardStyle
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.ContentCard
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.dividers.HorizontalFieldDivider
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.DataDisplayField
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.text.FieldDescription
+import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ComponentPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ScreenPreviews
 import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 import com.buzbuz.smartautoclicker.feature.backup.R
@@ -63,6 +69,7 @@ internal fun BackupHomeScreen(
     onExportClick: () -> Unit,
     onImportClick: () -> Unit,
     modifier: Modifier = Modifier,
+    uiState: BackupHomeUiState = BackupHomeUiState(),
 ) {
     Scaffold(
         modifier = modifier,
@@ -98,6 +105,7 @@ internal fun BackupHomeScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                BackupSummaryCard(uiState = uiState)
                 BackupActionCard(
                     icon = R.drawable.backup_ic_upload,
                     iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -131,6 +139,44 @@ internal fun BackupHomeScreen(
                 )
             }
         }
+    }
+}
+
+/** Read-only summary showing last completed backup metadata and estimated size for current scenarios. */
+@Composable
+private fun BackupSummaryCard(
+    uiState: BackupHomeUiState,
+    modifier: Modifier = Modifier,
+) {
+    val lastBackupText = when {
+        uiState.formattedLastBackupTime == null -> stringResource(R.string.backup_home_last_backup_never)
+        uiState.formattedLastBackupSize != null -> stringResource(
+            R.string.backup_file_details,
+            uiState.formattedLastBackupTime,
+            uiState.formattedLastBackupSize,
+        )
+        else -> uiState.formattedLastBackupTime
+    }
+    val estimatedSizeText = when {
+        uiState.formattedEstimatedExportSize != null -> uiState.formattedEstimatedExportSize
+        uiState.isEstimatingExportSize -> stringResource(R.string.backup_home_estimate_calculating)
+        else -> stringResource(R.string.backup_home_estimate_unavailable)
+    }
+
+    ContentCard(
+        modifier = modifier.fillMaxWidth(),
+        title = stringResource(R.string.backup_home_status_title),
+        style = CardStyle.Outlined,
+    ) {
+        DataDisplayField(
+            title = stringResource(R.string.backup_home_last_backup_label),
+            description = FieldDescription.Single(lastBackupText),
+        )
+        HorizontalFieldDivider()
+        DataDisplayField(
+            title = stringResource(R.string.backup_home_estimated_size_label),
+            description = FieldDescription.Single(estimatedSizeText),
+        )
     }
 }
 
@@ -187,6 +233,36 @@ private fun BackupHomeScreenPreview() {
     KlickrTheme(dynamicColor = false) {
         Surface {
             BackupHomeScreen(onNavigateUp = {}, onExportClick = {}, onImportClick = {})
+        }
+    }
+}
+
+@ComponentPreviews
+@Composable
+private fun BackupSummaryCardPreview() {
+    KlickrTheme(dynamicColor = false) {
+        Surface {
+            Column(
+                modifier = Modifier.padding(KlickrTheme.spacing.l),
+                verticalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.m),
+            ) {
+                BackupSummaryCard(
+                    uiState = BackupHomeUiState(
+                        lastBackupTimestampMs = 1_796_040_000_000L,
+                        lastBackupSizeBytes = 14_000_000L,
+                        formattedLastBackupTime = "Nov 30, 2026, 12:00 PM",
+                        formattedLastBackupSize = "14 MB",
+                        estimatedExportSizeBytes = 16_500_000L,
+                        isEstimatingExportSize = false,
+                        formattedEstimatedExportSize = "17 MB",
+                    ),
+                )
+                BackupSummaryCard(
+                    uiState = BackupHomeUiState(
+                        isEstimatingExportSize = false,
+                    ),
+                )
+            }
         }
     }
 }

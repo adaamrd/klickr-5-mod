@@ -18,16 +18,25 @@ package com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.items
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ComponentPreviews
@@ -54,6 +63,8 @@ internal fun ScenarioRow(
     onTileClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPinClick: () -> Unit = {},
+    onEditTagsClick: () -> Unit = {},
 ) {
     val rowColor by animateColorAsState(
         when {
@@ -76,7 +87,33 @@ internal fun ScenarioRow(
                 onClick = onStartClick,
                 onClickLabel = stringResource(R.string.content_desc_start_scenario, item.displayName),
             ) {
-                ExpandCollapseButton(expanded = item.expanded, onClick = onExpandCollapseClick)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PinToggleButton(
+                        pinned = item.pinned,
+                        scenarioName = item.displayName,
+                        onClick = onPinClick,
+                    )
+                    ExpandCollapseButton(expanded = item.expanded, onClick = onExpandCollapseClick)
+                }
+            }
+
+            if (!item.expanded && item.tags.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = onEditTagsClick)
+                        .padding(
+                            start = KlickrTheme.spacing.l,
+                            end = KlickrTheme.spacing.l,
+                            bottom = KlickrTheme.spacing.s,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item.tags.forEach { tag ->
+                        ScenarioTagPill(tag = tag)
+                    }
+                }
             }
 
             AnimatedVisibility(visible = item.expanded) {
@@ -86,11 +123,37 @@ internal fun ScenarioRow(
                     onCopyClick = onCopyClick,
                     onTileClick = onTileClick,
                     onDeleteClick = onDeleteClick,
+                    onEditTagsClick = onEditTagsClick,
                 )
             }
         }
     }
 }
+
+@Composable
+private fun PinToggleButton(
+    pinned: Boolean,
+    scenarioName: String,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(KlickrTheme.dimensions.minTouchTarget),
+    ) {
+        Icon(
+            painter = painterResource(if (pinned) R.drawable.ic_pin_filled else R.drawable.ic_pin_outline),
+            contentDescription = stringResource(
+                if (pinned) R.string.content_desc_unpin_scenario
+                else R.string.content_desc_pin_scenario,
+                scenarioName,
+            ),
+            modifier = Modifier.size(PinIconSize),
+            tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private val PinIconSize = 20.dp
 
 @ComponentPreviews
 @Composable

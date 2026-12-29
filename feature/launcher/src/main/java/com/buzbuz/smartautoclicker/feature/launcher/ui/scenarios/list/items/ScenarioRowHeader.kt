@@ -54,6 +54,7 @@ import com.buzbuz.smartautoclicker.feature.launcher.domain.formatters.lastUsedTe
 import com.buzbuz.smartautoclicker.feature.launcher.domain.formatters.runCountText
 import com.buzbuz.smartautoclicker.feature.launcher.domain.formatters.scenarioSummaryText
 import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.ScenarioListUiState.Item.ScenarioItem
+import com.buzbuz.smartautoclicker.feature.launcher.ui.scenarios.list.model.dumbDurationLabel
 
 /**
  * Always visible part of a scenario: `[type icon] name, summary and statistics [trailing content]`.
@@ -95,7 +96,7 @@ internal fun ScenarioRowHeader(
         )
         Spacer(Modifier.width(14.dp))
         ScenarioTexts(item = item, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(KlickrTheme.spacing.s))
+        Spacer(Modifier.width(KlickrTheme.spacing.xxs))
 
         trailingContent()
     }
@@ -107,11 +108,24 @@ private fun ScenarioTexts(item: ScenarioItem, modifier: Modifier = Modifier) {
     val detailsColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        SingleLineText(
-            text = item.displayName,
-            style = MaterialTheme.typography.titleMedium,
-            color = nameColor,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.pinned) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_pin_filled),
+                    contentDescription = stringResource(R.string.content_desc_scenario_pinned),
+                    modifier = Modifier.size(StatIconSize),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            SingleLineText(
+                text = item.displayName,
+                style = MaterialTheme.typography.titleMedium,
+                color = nameColor,
+            )
+        }
         SingleLineText(
             text = scenarioSummaryText(item),
             style = MaterialTheme.typography.bodyMedium,
@@ -130,14 +144,7 @@ private fun ScenarioTexts(item: ScenarioItem, modifier: Modifier = Modifier) {
             )
 
             if (item.lastStartTimestamp != 0L) {
-                SingleLineText(
-                    text = "·",
-                    modifier = Modifier
-                        .padding(horizontal = KlickrTheme.spacing.xxs)
-                        .clearAndSetSemantics {},
-                    style = MaterialTheme.typography.bodySmall,
-                    color = detailsColor,
-                )
+                StatSeparator(detailsColor)
                 StatIcon(R.drawable.ic_trending_up, detailsColor)
                 SingleLineText(
                     text = runCountText(item.startCount),
@@ -145,8 +152,33 @@ private fun ScenarioTexts(item: ScenarioItem, modifier: Modifier = Modifier) {
                     color = detailsColor,
                 )
             }
+
+            if (item is ScenarioItem.Dumb) {
+                val durationMs = item.estimatedDurationMs
+                if (durationMs != null && durationMs > 0L) {
+                    StatSeparator(detailsColor)
+                    StatIcon(R.drawable.ic_timer, detailsColor)
+                    SingleLineText(
+                        text = dumbDurationLabel(durationMs, item.maxDurationMin),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = detailsColor,
+                    )
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun StatSeparator(color: Color) {
+    SingleLineText(
+        text = "·",
+        modifier = Modifier
+            .padding(horizontal = KlickrTheme.spacing.xxs)
+            .clearAndSetSemantics {},
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
+    )
 }
 
 @Composable

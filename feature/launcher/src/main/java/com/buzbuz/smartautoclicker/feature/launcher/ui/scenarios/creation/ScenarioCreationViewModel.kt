@@ -21,7 +21,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
-import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.IRevenueRepository
 import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.UserBillingState
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.CreateScenarioUseCase
@@ -45,19 +44,27 @@ class ScenarioCreationViewModel @Inject constructor(
     private val createScenarioUseCase: CreateScenarioUseCase,
 ) : ViewModel() {
 
-    private val name = MutableStateFlow(context.getString(R.string.default_scenario_name))
+    private val name = MutableStateFlow("")
+    private val hasEditedName = MutableStateFlow(false)
     private val selectedType = MutableStateFlow(ScenarioType.SMART)
     private val creationState = MutableStateFlow(CreationState.CONFIGURING)
 
     val uiState: StateFlow<ScenarioCreationUiState> =
-        combine(name, selectedType, creationState, revenueRepository.userBillingState) { currentName, type, state, billing ->
-            toUiState(currentName, type, state, billing)
+        combine(
+            name,
+            hasEditedName,
+            selectedType,
+            creationState,
+            revenueRepository.userBillingState,
+        ) { currentName, edited, type, state, billing ->
+            toUiState(currentName, edited, type, state, billing)
         }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = toUiState(
                     name.value,
+                    hasEditedName.value,
                     selectedType.value,
                     creationState.value,
                     revenueRepository.userBillingState.value,
@@ -65,6 +72,7 @@ class ScenarioCreationViewModel @Inject constructor(
             )
 
     fun setName(newName: String) {
+        hasEditedName.value = true
         name.value = newName
     }
 
@@ -73,7 +81,10 @@ class ScenarioCreationViewModel @Inject constructor(
     }
 
     fun createScenario() {
-        if (name.value.isEmpty() || creationState.value != CreationState.CONFIGURING) return
+        if (name.value.isBlank() || creationState.value != CreationState.CONFIGURING) {
+            if (name.value.isBlank()) hasEditedName.value = true
+            return
+        }
 
         creationState.value = CreationState.CREATING
         viewModelScope.launch {
@@ -84,16 +95,17 @@ class ScenarioCreationViewModel @Inject constructor(
 
     private fun toUiState(
         name: String,
+        hasEdited: Boolean,
         type: ScenarioType,
         state: CreationState,
         billingState: UserBillingState,
     ): ScenarioCreationUiState =
         ScenarioCreationUiState(
             name = name,
-            nameError = name.isEmpty(),
+            nameError = hasEdited && name.isBlank(),
             selectedType = type,
             showPaidLimitationWarning = billingState != UserBillingState.PURCHASED,
-            canBeSaved = name.isNotEmpty() && state == CreationState.CONFIGURING,
+            canBeSaved = name.isNotBlank() && state == CreationState.CONFIGURING,
             isCreated = state == CreationState.CREATED,
         )
 

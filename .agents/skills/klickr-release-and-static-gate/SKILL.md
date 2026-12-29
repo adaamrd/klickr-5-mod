@@ -16,7 +16,7 @@ description: Single-Gradle-Owner verification, compile-first Kotlin/test/lint ga
 ## Mandatory Gotchas
 1. **Safe Toolchain Init (REQUIRED):** Always run `[ -f /etc/profile.d/android-sdk.sh ] && source /etc/profile.d/android-sdk.sh` (never bare `source` under `set -e` in case `/etc/profile.d/android-sdk.sh` was not created) and `export JAVA_TOOL_OPTIONS="-Xlog:os+container=error"` before `./gradlew`. If SDK/JDK is missing on a fresh Remote Agent VM, run `bash scripts/setup_remote_env.sh`.
 2. **Compile-First & Cache Protection:** Always run `compileFDroidDebugKotlin` on modified modules BEFORE `testFDroidDebugUnitTest` or `lintFDroidDebug`. Never run `:smartautoclicker:lintFDroidDebug` inside intermediate fix loops—run it once at phase end (or defer to CI `run_lint=true`). Never edit `build-logic/` (invalidates the entire 30+ module cache); exclude conflicting deps inside the affected module's `build.gradle.kts`.
-3. **ABI Filter Mandatory:** Always pass `-PabiFilters=arm64-v8a` on compile, test, lint, and release commands so OpenCV/NCNN targets Poco F6 only.
+3. **ABI Filter & Maven 429 Mirror:** Always pass `-PabiFilters=arm64-v8a` on compile, test, lint, and release commands so OpenCV/NCNN targets Poco F6 only. If `repo.maven.apache.org` returns HTTP `429`, pass a temporary scratch `--init-script` in `/tmp` redirecting Maven Central to `https://maven-central.storage-download.googleapis.com/maven2/` (keep `gradlePluginPortal()` for `build-logic` `pluginManagement`) and delete it before pushing.
 4. **No Debug Illusion:** `assembleFDroidDebug` skips R8 and will miss reflection, AIDL/Shizuku, and ProGuard keep issues. Every shipped phase MUST pass `assembleFDroidRelease -PabiFilters=arm64-v8a` + `static_gate.py --apk`.
 5. **ALL `.so` 16 KB & `DT_NEEDED` Guardrail (`S4.1`):** Every `.so` inside `lib/arm64-v8a/` MUST have ELF `LOAD` alignment `>= 0x4000` (`16384`). When `NCNN_OPENMP=ON`, every non-system `DT_NEEDED` lib (especially `libomp.so`) MUST be packaged inside `lib/arm64-v8a/` AND `0x4000`-aligned, OR statically linked (`-static-openmp`).
 
@@ -29,8 +29,8 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
 export PATH="${ANDROID_HOME}/build-tools/37.0.0:${PATH}"
 export JAVA_TOOL_OPTIONS="-Xlog:os+container=error"
 
-# 1) Static source gate (pass --cpp-unlocked ONLY in Phase 4)
-python3 scripts/static_gate.py --mode strict
+# 1) Static source gate (pass --cpp-unlocked for Phase 4 and all post-Phase-4 passes since Phase 4 touched cpp/**)
+python3 scripts/static_gate.py --mode strict --cpp-unlocked
 
 # 2) Compile-first on modified modules (fail fast)
 ./gradlew -PabiFilters=arm64-v8a <modified-module>:compileFDroidDebugKotlin

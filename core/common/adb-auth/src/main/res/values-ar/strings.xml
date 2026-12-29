@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+ * Copyright (C) 2026 Kevin Buzeau
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="adb_pairing_channel_name" tools:ignore="ExtraTranslation">إقران تصحيح الأخطاء اللاسلكي</string>
+    <string name="adb_pairing_channel_description" tools:ignore="ExtraTranslation">يعرض مطالبة الرد برمز الإقران أثناء ربط Klick\'r بتصحيح الأخطاء اللاسلكي في Android.</string>
+    <string name="adb_pairing_notification_title" tools:ignore="ExtraTranslation">إقران تصحيح الأخطاء اللاسلكي</string>
+    <string name="adb_pairing_discovering_text" tools:ignore="ExtraTranslation">افتح خيارات المطور &gt; تصحيح الأخطاء اللاسلكي &gt; إقران الجهاز باستخدام رمز الإقران.</string>
+    <string name="adb_pairing_prompt_text" tools:ignore="ExtraTranslation">تم العثور على خدمة الإقران على %1$s:%2$d. أدخل رمز الإقران المكوّن من 6 أرقام.</string>
+    <string name="adb_pairing_action_reply" tools:ignore="ExtraTranslation">إدخال الرمز</string>
+    <string name="adb_pairing_reply_hint" tools:ignore="ExtraTranslation">رمز من 6 أرقام</string>
+    <string name="adb_pairing_action_cancel" tools:ignore="ExtraTranslation">إلغاء</string>
+    <string name="adb_pairing_result_success_title" tools:ignore="ExtraTranslation">تم منح الأذونات</string>
+    <string name="adb_pairing_result_success_text" tools:ignore="ExtraTranslation">تم منح WRITE_SECURE_SETTINGS وأذونات appops للخلفية عبر تصحيح الأخطاء اللاسلكي.</string>
+    <string name="adb_pairing_result_hyperos_title" tools:ignore="ExtraTranslation">تم الحظر بواسطة أمان HyperOS</string>
+    <string name="adb_pairing_result_failed_title" tools:ignore="ExtraTranslation">فشل المنح عبر تصحيح الأخطاء اللاسلكي</string>
+    <string name="adb_pairing_result_notification_denied_text" tools:ignore="ExtraTranslation">فعّل الإشعارات لتطبيق Klick\'r للرد برمز الإقران.</string>
+</resources>

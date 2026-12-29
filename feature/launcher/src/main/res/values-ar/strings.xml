@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <string name="activity_scenario_title">السيناريوهات</string>
     <string name="activity_settings_title">الإعدادات</string>
@@ -32,6 +32,7 @@
     </plurals>
     <string name="field_permission_granted">ممنوح</string>
     <string name="field_permission_not_granted">غير ممنوح</string>
+    <string name="field_permission_stopped_by_system" tools:ignore="ExtraTranslation">مفعّل في الإعدادات، أوقفه النظام</string>
     <string name="dialog_title_add_scenario">سيناريو جديد</string>
     <string name="menu_item_title_search">بحث</string>
     <string name="menu_item_title_settings">الإعدادات</string>
@@ -176,5 +177,112 @@
     <string name="search_hint_scenario_picker">البحث في السيناريوهات</string>
     <string name="content_desc_pick_scenario">تحديد %1$s</string>
     <string name="content_desc_current_scenario">السيناريو الحالي</string>
+
+    <!-- Auto-Enable Accessibility & Advanced Binding (Phase 2) -->
+    <string name="list_header_settings_auto_accessibility" tools:ignore="ExtraTranslation">التفعيل التلقائي لإمكانية الوصول والربط المتقدم</string>
+    <string name="field_write_secure_settings_title" tools:ignore="ExtraTranslation">WRITE_SECURE_SETTINGS</string>
+    <string name="field_write_secure_settings_granted" tools:ignore="ExtraTranslation">ممنوح</string>
+    <string name="field_write_secure_settings_not_granted" tools:ignore="ExtraTranslation">غير ممنوح</string>
+    <string name="field_auto_accessibility_title" tools:ignore="ExtraTranslation">التفعيل التلقائي لإمكانية الوصول</string>
+    <string name="field_auto_accessibility_desc" tools:ignore="ExtraTranslation">إضافة Klick\'r إلى خدمات إمكانية الوصول المفعّلة عند الاستئناف، أو التشغيل، أو الإطلاق عبر المربّع السريع دون إزالة الخدمات الأخرى.</string>
+    <string name="button_auto_accessibility_reconnect" tools:ignore="ExtraTranslation">إعادة الاتصال الآن</string>
+    <string name="title_hyperos_security_guidance" tools:ignore="ExtraTranslation">تقييد الأمان في HyperOS</string>
+    <string name="message_hyperos_security_guidance" tools:ignore="ExtraTranslation">في HyperOS/MIUI، افتح خيارات المطوّر ← فعّل \"تصحيح أخطاء USB (إعدادات الأمان)\" وأعد تشغيل الجهاز قبل المحاولة مجددًا.</string>
+    <string name="title_adb_ashell_commands" tools:ignore="ExtraTranslation">أوامر aShell You / ADB</string>
+    <string name="desc_adb_ashell_commands" tools:ignore="ExtraTranslation">نفّذ هذه الأوامر في aShell You (طرفية Shizuku/ADB محلية) أو من الحاسوب عبر adb shell.</string>
+    <string name="button_adb_copy_all" tools:ignore="ExtraTranslation">نسخ جميع الأوامر</string>
+    <string name="content_desc_copy_adb_command" tools:ignore="ExtraTranslation">نسخ الأمر</string>
+    <string name="label_adb_cmd_secure_settings" tools:ignore="ExtraTranslation">منح WRITE_SECURE_SETTINGS</string>
+    <string name="label_adb_cmd_restricted_settings" tools:ignore="ExtraTranslation">السماح بالإعدادات المقيّدة</string>
+    <string name="label_adb_cmd_background" tools:ignore="ExtraTranslation">السماح بالتشغيل في الخلفية</string>
+    <string name="toast_adb_command_copied" tools:ignore="ExtraTranslation">تم نسخ الأمر إلى الحافظة</string>
+    <string name="title_shizuku_grant" tools:ignore="ExtraTranslation">المنح بضغطة واحدة عبر Shizuku</string>
+    <string name="shizuku_status_not_installed" tools:ignore="ExtraTranslation">Shizuku غير مثبّت</string>
+    <string name="shizuku_status_not_running" tools:ignore="ExtraTranslation">Shizuku مثبّت لكنه غير قيد التشغيل</string>
+    <string name="shizuku_status_permission_required" tools:ignore="ExtraTranslation">Shizuku يعمل — الإذن مطلوب</string>
+    <string name="shizuku_status_ready" tools:ignore="ExtraTranslation">Shizuku جاهز</string>
+    <string name="button_shizuku_grant" tools:ignore="ExtraTranslation">المنح عبر Shizuku</string>
+    <string name="button_shizuku_open" tools:ignore="ExtraTranslation">فتح Shizuku</string>
+    <string name="button_shizuku_refresh" tools:ignore="ExtraTranslation">تحديث</string>
+    <string name="title_wireless_adb_grant" tools:ignore="ExtraTranslation">إقران تصحيح الأخطاء اللاسلكي</string>
+    <string name="desc_wireless_adb_grant" tools:ignore="ExtraTranslation">اقترن مباشرة عبر تصحيح الأخطاء اللاسلكي في Android لمنح الأذونات ذاتيًا دون حاسوب.</string>
+    <string name="wireless_state_idle" tools:ignore="ExtraTranslation">لم يبدأ</string>
+    <string name="wireless_state_needs_notifications" tools:ignore="ExtraTranslation">إذن الإشعارات مطلوب لإظهار نافذة إدخال رمز الإقران. اسمح بالإشعارات أو أدخل الرمز المكوّن من 6 أرقام أدناه.</string>
+    <string name="wireless_state_discovering" tools:ignore="ExtraTranslation">جارٍ البحث عن خدمة الإقران لتصحيح الأخطاء اللاسلكي…</string>
+    <string name="wireless_state_awaiting_code" tools:ignore="ExtraTranslation">تم العثور على خدمة الإقران على %1$s:%2$d. أدخل الرمز المكوّن من 6 أرقام.</string>
+    <string name="wireless_state_pairing" tools:ignore="ExtraTranslation">جارٍ الإقران مع %1$s:%2$d…</string>
+    <string name="wireless_state_connecting" tools:ignore="ExtraTranslation">جارٍ الاتصال بتصحيح الأخطاء اللاسلكي…</string>
+    <string name="wireless_state_connecting_endpoint" tools:ignore="ExtraTranslation">جارٍ الاتصال بـ %1$s:%2$d…</string>
+    <string name="wireless_state_granting" tools:ignore="ExtraTranslation">جارٍ تنفيذ أوامر منح الأذونات…</string>
+    <string name="wireless_state_succeeded" tools:ignore="ExtraTranslation">تم منح الأذونات عبر تصحيح الأخطاء اللاسلكي.</string>
+    <string name="button_wireless_start" tools:ignore="ExtraTranslation">بدء الإقران اللاسلكي</string>
+    <string name="button_wireless_stop" tools:ignore="ExtraTranslation">إيقاف</string>
+    <string name="button_wireless_open_settings" tools:ignore="ExtraTranslation">فتح تصحيح الأخطاء اللاسلكي</string>
+    <string name="button_wireless_grant_paired" tools:ignore="ExtraTranslation">منح (مقترن مسبقًا)</string>
+    <string name="button_wireless_reset" tools:ignore="ExtraTranslation">إعادة تعيين</string>
+    <string name="button_wireless_pair_and_grant" tools:ignore="ExtraTranslation">إقران ومنح</string>
+    <string name="button_wireless_request_notifications" tools:ignore="ExtraTranslation">السماح بالإشعارات</string>
+    <string name="button_wireless_open_notification_settings" tools:ignore="ExtraTranslation">فتح إعدادات الإشعارات</string>
+    <string name="label_wireless_pair_code" tools:ignore="ExtraTranslation">رمز الإقران (6 أرقام)</string>
+    <string name="helper_wireless_pair_code" tools:ignore="ExtraTranslation">يظهر ضمن تصحيح الأخطاء اللاسلكي ← إقران الجهاز برمز إقران.</string>
+
+    <!-- Launcher Polish: Creation placeholder, Pins & Tags (S3.6) -->
+    <string name="placeholder_scenario_name" tools:ignore="ExtraTranslation">مثال: eFootball Auto-Match</string>
+    <string name="error_scenario_name_empty" tools:ignore="ExtraTranslation">أدخل اسم السيناريو</string>
+    <string name="filter_pinned_scenarios" tools:ignore="ExtraTranslation">المثبّتة</string>
+    <string name="content_desc_pin_scenario" tools:ignore="ExtraTranslation">تثبيت %1$s</string>
+    <string name="content_desc_unpin_scenario" tools:ignore="ExtraTranslation">إلغاء تثبيت %1$s</string>
+    <string name="content_desc_scenario_pinned" tools:ignore="ExtraTranslation">مثبّت</string>
+    <string name="button_scenario_edit_tags" tools:ignore="ExtraTranslation">تعديل الوسوم</string>
+    <string name="dialog_title_edit_tags" tools:ignore="ExtraTranslation">تعديل الوسوم</string>
+    <string name="input_field_label_scenario_tags" tools:ignore="ExtraTranslation">الوسوم (مفصولة بفواصل)</string>
+    <string name="placeholder_scenario_tags" tools:ignore="ExtraTranslation">مثال: eFootball, يومي, تجميع</string>
+    <string name="helper_scenario_tags" tools:ignore="ExtraTranslation">افصل الوسوم بفواصل إنجليزية (,). اترك الحقل فارغًا للمسح.</string>
+    <string name="message_empty_filtered_scenarios" tools:ignore="ExtraTranslation">لا توجد سيناريوهات تطابق عامل التصفية المحدد.</string>
+    <string name="button_clear_scenario_filters" tools:ignore="ExtraTranslation">مسح عوامل التصفية</string>
+
+    <!-- Engine & Reliability Settings (Wave 3B) -->
+    <string name="list_header_settings_engine_reliability" tools:ignore="ExtraTranslation">المحرك والموثوقية</string>
+    <string name="desc_settings_engine_reliability" tools:ignore="ExtraTranslation">تسري التغييرات (باستثناء معدل FPS التكيّفي) عند بدء الاكتشاف التالي.</string>
+    <string name="field_adaptive_fps_title" tools:ignore="ExtraTranslation">معدل FPS التكيّفي</string>
+    <string name="field_adaptive_fps_desc" tools:ignore="ExtraTranslation">تقليل معدل التقاط الإطارات عند خمول الشاشة. يسري فورًا.</string>
+    <string name="title_humanizer_settings" tools:ignore="ExtraTranslation">المحاكاة البشرية (Humanizer)</string>
+    <string name="field_humanizer_enabled_title" tools:ignore="ExtraTranslation">تفعيل المحاكاة البشرية</string>
+    <string name="field_humanizer_randomize_note" tools:ignore="ExtraTranslation">يسري عند تفعيل خيار العشوائية في السيناريو.</string>
+    <string name="label_humanizer_position_offset" tools:ignore="ExtraTranslation">إزاحة الموضع (px)</string>
+    <string name="label_humanizer_duration_jitter" tools:ignore="ExtraTranslation">تباين المدة (%)</string>
+    <string name="label_humanizer_pause_jitter" tools:ignore="ExtraTranslation">تباين الانتظار (%)</string>
+    <string name="field_humanizer_bezier_title" tools:ignore="ExtraTranslation">تمريرات منحنية (Bézier)</string>
+    <string name="field_humanizer_bezier_desc" tools:ignore="ExtraTranslation">جعل مسارات التمرير منحنية قليلاً لتبدو أكثر طبيعية.</string>
+    <string name="title_touch_grace_pause_settings" tools:ignore="ExtraTranslation">إيقاف مؤقت عند لمس المستخدم</string>
+    <string name="field_touch_grace_pause_enabled_title" tools:ignore="ExtraTranslation">تفعيل الإيقاف المؤقت عند اللمس</string>
+    <string name="field_touch_grace_pause_enabled_desc" tools:ignore="ExtraTranslation">إيقاف الأتمتة مؤقتًا لفترة قصيرة بعد لمس المستخدم الفعلي للشاشة.</string>
+    <string name="label_touch_grace_pause_duration" tools:ignore="ExtraTranslation">مدة الإيقاف المؤقت (ms)</string>
+    <string name="title_freeze_watchdog_settings" tools:ignore="ExtraTranslation">مراقب التجمّد</string>
+    <string name="field_freeze_watchdog_enabled_title" tools:ignore="ExtraTranslation">تفعيل مراقب التجمّد</string>
+    <string name="field_freeze_watchdog_enabled_desc" tools:ignore="ExtraTranslation">رصد تجمّد إطارات الشاشة أثناء الاكتشاف.</string>
+    <string name="label_freeze_watchdog_timeout" tools:ignore="ExtraTranslation">مهلة التجمّد (s)</string>
+    <string name="field_freeze_watchdog_pause_on_freeze_title" tools:ignore="ExtraTranslation">الإيقاف المؤقت عند التجمّد</string>
+    <string name="field_freeze_watchdog_pause_on_freeze_desc" tools:ignore="ExtraTranslation">إيقاف الأتمتة مؤقتًا عند بلوغ مهلة التجمّد.</string>
+    <string name="title_step_confirm_settings" tools:ignore="ExtraTranslation">التأكد من الخطوة (Step-Confirm)</string>
+    <string name="field_step_confirm_enabled_title" tools:ignore="ExtraTranslation">تفعيل التأكد من الخطوة</string>
+    <string name="field_step_confirm_enabled_desc" tools:ignore="ExtraTranslation">الانتظار حتى تختفي الشروط المطابقة على الشاشة قبل المتابعة.</string>
+    <string name="label_step_confirm_max_wait" tools:ignore="ExtraTranslation">أقصى مدة انتظار (ms)</string>
+    <string name="title_safety_guard_settings" tools:ignore="ExtraTranslation">الأمان / حارس العملات (Coin-Guard)</string>
+    <string name="field_safety_guard_enabled_title" tools:ignore="ExtraTranslation">تفعيل الأمان / حارس العملات</string>
+    <string name="field_safety_guard_enabled_desc" tools:ignore="ExtraTranslation">الحماية من الحلقات المفرطة أو الإنفاق الزائد عبر تحديد سقف لأحد العدادات.</string>
+    <string name="label_safety_guard_counter_name" tools:ignore="ExtraTranslation">اسم العداد المراقَب</string>
+    <string name="helper_safety_guard_counter_name" tools:ignore="ExtraTranslation">الاسم الدقيق للعداد المراد مراقبته.</string>
+    <string name="label_mini_hud_pinned_counter" tools:ignore="ExtraTranslation">العداد المثبّت في Mini-HUD</string>
+    <string name="helper_mini_hud_pinned_counter" tools:ignore="ExtraTranslation">الاسم الدقيق للعداد المعروض في Mini-HUD المصغّر. اترك الحقل فارغًا لعرض أول عداد نشط.</string>
+    <string name="label_safety_guard_max_value" tools:ignore="ExtraTranslation">الحد الأقصى لقيمة العداد</string>
+    <string name="helper_safety_guard_max_value" tools:ignore="ExtraTranslation">يجب أن يكون 0 أو أكبر.</string>
+    <string name="field_safety_guard_stop_on_cap_title" tools:ignore="ExtraTranslation">الإيقاف عند بلوغ الحد</string>
+    <string name="field_safety_guard_stop_on_cap_desc" tools:ignore="ExtraTranslation">إيقاف الأتمتة عند وصول العداد إلى الحد الأقصى.</string>
+    <string name="helper_range_int" tools:ignore="ExtraTranslation">النطاق: %1$d–%2$d</string>
+    <string name="error_range_int" tools:ignore="ExtraTranslation">أدخل عددًا صحيحًا (%1$d–%2$d)</string>
+    <string name="helper_range_long" tools:ignore="ExtraTranslation">النطاق: %1$d–%2$d</string>
+    <string name="error_range_long" tools:ignore="ExtraTranslation">أدخل عددًا صحيحًا (%1$d–%2$d)</string>
+    <string name="error_non_negative_decimal" tools:ignore="ExtraTranslation">أدخل رقمًا صالحًا (0 أو أكبر)</string>
 
 </resources>

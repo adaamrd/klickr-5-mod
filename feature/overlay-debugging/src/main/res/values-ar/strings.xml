@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Debug Report root dialog ================================================================================== -->
 
@@ -122,6 +122,23 @@
 
     <string name="overlay_title_results">النتائج</string>
     <string name="overlay_title_threshold">العتبة</string>
+    <string name="content_desc_try_event_dry_run_on" tools:ignore="ExtraTranslation">تفعيل وضع التجربة (الكشف فقط)</string>
+    <string name="content_desc_try_event_dry_run_off" tools:ignore="ExtraTranslation">تعطيل وضع التجربة (تنفيذ الإجراءات)</string>
 
+    <!-- Quick Diagnostics dialog -->
+    <string name="dialog_overlay_title_quick_diagnostics" tools:ignore="ExtraTranslation">التشخيص السريع</string>
+    <string name="quick_diagnostics_tab_groups" tools:ignore="ExtraTranslation">المجموعات (%1$d)</string>
+    <string name="quick_diagnostics_tab_log" tools:ignore="ExtraTranslation">السجل (%1$d/%2$d)</string>
+    <string name="quick_diagnostics_fps_chip" tools:ignore="ExtraTranslation">%1$s FPS</string>
+    <string name="content_desc_quick_diagnostics_live_fps" tools:ignore="ExtraTranslation">سرعة الكشف الحالية: %1$s إطار في الثانية</string>
+    <string name="quick_diagnostics_clear_log" tools:ignore="ExtraTranslation">مسح</string>
+    <string name="content_desc_quick_diagnostics_clear_log" tools:ignore="ExtraTranslation">مسح سجل التشخيص</string>
+    <string name="quick_diagnostics_groups_empty_title" tools:ignore="ExtraTranslation">لا توجد مجموعات أحداث نشطة</string>
+    <string name="quick_diagnostics_groups_empty_desc" tools:ignore="ExtraTranslation">ابدأ كشف السيناريو لتبديل مجموعات الأحداث مباشرةً دون إيقاف التقاط الشاشة.</string>
+    <string name="quick_diagnostics_log_empty_title" tools:ignore="ExtraTranslation">لا توجد إدخالات تشخيصية</string>
+    <string name="quick_diagnostics_log_empty_desc" tools:ignore="ExtraTranslation">ستظهر هنا أحدث تقييمات الأحداث (حتى 30 إدخالًا) أثناء معالجة الإطارات.</string>
+    <string name="quick_diagnostics_status_match" tools:ignore="ExtraTranslation">تطابق</string>
+    <string name="quick_diagnostics_status_miss" tools:ignore="ExtraTranslation">عدم تطابق</string>
+    <string name="quick_diagnostics_entry_frame" tools:ignore="ExtraTranslation">#%1$d</string>
 
 </resources>

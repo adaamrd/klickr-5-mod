@@ -14,7 +14,7 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Generic =================================================================================================== -->
     <!-- Those values are shared between several dialogs due to their generic meaning, such as name -->
@@ -542,6 +542,14 @@
     <string name="content_desc_conditions_count">عدد الشروط في هذا الحدث</string>
     <string name="content_desc_actions_count">عدد الإجراءات في هذا الحدث</string>
     <string name="content_desc_open_event_list">افتح قائمة الأحداث</string>
+    <string name="content_desc_toggle_coordinate_sign" tools:ignore="ExtraTranslation">تبديل إشارة الإحداثي</string>
+    <string name="content_desc_quick_diagnostics" tools:ignore="ExtraTranslation">التشخيص السريع</string>
+    <string name="content_desc_collapse_menu" tools:ignore="ExtraTranslation">طي القائمة إلى Mini-HUD</string>
+    <string name="content_desc_expand_menu" tools:ignore="ExtraTranslation">توسيع القائمة</string>
+    <string name="content_desc_mini_hud" tools:ignore="ExtraTranslation">Mini-HUD. انقر للتشغيل أو الإيقاف المؤقت، واضغط مطولًا للتوسيع.</string>
+    <string name="content_desc_mini_hud_toggle" tools:ignore="ExtraTranslation">تشغيل الكشف أو إيقافه مؤقتًا</string>
+    <string name="content_desc_move_mini_hud" tools:ignore="ExtraTranslation">تحريك Mini-HUD</string>
+    <string name="mini_hud_fps_format" tools:ignore="ExtraTranslation">%1$d FPS</string>
     <string name="item_condition_target_first_detected">أول ما يتم اكتشافه</string>
     <string name="item_condition_target_first_detected_desc">موضع أول شرط مرئي يتم اكتشافه</string>
     <string name="condition_expression_error_too_many_opening">أقواس كثيرة جدًا قبل %1$s، الحد الأقصى هو %2$d</string>

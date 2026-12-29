@@ -15,9 +15,23 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <string name="dialog_title_permission_issue">استكشاف الأخطاء وإصلاحها</string>
     <string name="message_accessibility_issues">يبدو أن إذن خدمة إمكانية الوصول أُزيل عدة مرات. إذا لم تغيّره بنفسك، فهذا يعني أن جهازك هو من أزاله.\n\n بعض الشركات المصنّعة لأجهزة Android لا تتبع السلوك القياسي للتطبيقات التي تعمل في الخلفية، وحسب العلامة التجارية لجهازك، قد تحتاج إلى إعدادات إضافية.\n\n يُرجى زيارة الموقع التالي لمعرفة المزيد عن هذه المشكلة وكيفية جعل الإذن أكثر استقرارًا.</string>
+
+    <string name="title_device_reliability" tools:ignore="ExtraTranslation">استقرار العمل في الخلفية</string>
+    <string name="accessibility_killed_warning_title" tools:ignore="ExtraTranslation">أوقف النظام خدمة إمكانية الوصول</string>
+    <string name="accessibility_killed_warning_message" tools:ignore="ExtraTranslation">تطبيق Klick\'r مفعّل في إعدادات إمكانية الوصول، لكن النظام أوقفه أو أنهاه. أوقفه ثم أعد تفعيله، وبعد ذلك اسمح بالنشاط غير المقيّد في الخلفية وبالتشغيل التلقائي (Autostart) أدناه.</string>
+    <string name="field_app_details_title" tools:ignore="ExtraTranslation">معلومات التطبيق (الإعدادات المقيّدة)</string>
+    <string name="field_app_details_desc" tools:ignore="ExtraTranslation">افتح معلومات التطبيق لتفعيل السماح بالإعدادات المقيّدة إذا كانت خدمة إمكانية الوصول محظورة.</string>
+    <string name="field_battery_optimization_title" tools:ignore="ExtraTranslation">تحسين البطارية</string>
+    <string name="field_battery_optimization_unrestricted" tools:ignore="ExtraTranslation">غير مقيّد</string>
+    <string name="field_battery_optimization_restricted" tools:ignore="ExtraTranslation">مقيّد. اسمح باستخدام البطارية دون قيود حتى لا يُنهي النظام Klick\'r.</string>
+    <string name="field_hyperos_autostart_title" tools:ignore="ExtraTranslation">التشغيل التلقائي في HyperOS</string>
+    <string name="field_hyperos_autostart_desc" tools:ignore="ExtraTranslation">فعّل التشغيل التلقائي (Autostart) في إعدادات الحماية ليُبقي HyperOS تطبيق Klick\'r قيد العمل.</string>
+    <string name="button_open_app_details" tools:ignore="ExtraTranslation">معلومات التطبيق (الإعدادات المقيّدة)</string>
+    <string name="button_open_battery_settings" tools:ignore="ExtraTranslation">تجاهل تحسين البطارية</string>
+    <string name="button_open_hyperos_autostart" tools:ignore="ExtraTranslation">التشغيل التلقائي في HyperOS</string>
 
 </resources>

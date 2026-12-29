@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="backup_home_title">نسخ احتياطي</string>
     <string name="backup_home_intro">احفظ سيناريوهاتك في نسخة احتياطية بصيغة .zip، أو حمّل سيناريوهات منها.</string>
     <string name="backup_home_export_title">تصدير السيناريوهات</string>
@@ -25,6 +25,12 @@
     <string name="backup_home_import_desc">افتح نسخة احتياطية من Klick\'r، وراجع محتواها، ثم أضفها إلى قائمتك.</string>
     <string name="backup_home_import_button">تحديد ملف نسخ احتياطي</string>
     <string name="backup_home_size_note">تُضمَّن صور الشروط، لذا قد تنتج السيناريوهات الذكية نسخًا احتياطية كبيرة.</string>
+    <string name="backup_home_status_title" tools:ignore="ExtraTranslation">حالة النسخ الاحتياطي</string>
+    <string name="backup_home_last_backup_label" tools:ignore="ExtraTranslation">آخر نسخة احتياطية</string>
+    <string name="backup_home_last_backup_never" tools:ignore="ExtraTranslation">أبدًا</string>
+    <string name="backup_home_estimated_size_label" tools:ignore="ExtraTranslation">الحجم التقديري للتصدير</string>
+    <string name="backup_home_estimate_calculating" tools:ignore="ExtraTranslation">جارٍ الحساب…</string>
+    <string name="backup_home_estimate_unavailable" tools:ignore="ExtraTranslation">غير متاح</string>
     <string name="backup_export_select_all">تحديد الكل</string>
     <string name="backup_export_deselect_all">إلغاء تحديد الكل</string>
     <string name="backup_export_cancel_selection">إلغاء التحديد</string>

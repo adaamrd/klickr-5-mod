@@ -235,14 +235,16 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
     override suspend fun grantPrivileges(): PrivilegeGrantResult =
         executeWithReadyShizuku {
             executeGrantsViaUserService(
-                commands = ShizukuShellUserService.buildGrantCommands(context.packageName),
+                coreCommands = ShizukuShellUserService.buildCoreGrantCommands(context.packageName),
+                optionalCommands = ShizukuShellUserService.buildOptionalGrantCommands(context.packageName),
             )
         }
 
     override suspend fun grantSinglePrivilege(type: GrantCommandType): PrivilegeGrantResult =
         executeWithReadyShizuku {
             executeGrantsViaUserService(
-                commands = listOf(ShizukuShellUserService.buildGrantCommand(context.packageName, type)),
+                coreCommands = listOf(ShizukuShellUserService.buildGrantCommand(context.packageName, type)),
+                optionalCommands = emptyList(),
             )
         }
 
@@ -373,93 +375,70 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
         } ?: false
     }
 
-    private suspend fun executeGrantsViaUserService(commands: List<String>): PrivilegeGrantResult {
-        val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        val request = UserServiceRequest(
-            componentName = ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
-            daemon = false,
-            processNameSuffix = ShizukuShellUserService.USER_SERVICE_PROCESS_SUFFIX,
-            tag = ShizukuShellUserService.USER_SERVICE_TAG,
-            version = ShizukuShellUserService.USER_SERVICE_VERSION,
-            debuggable = isDebuggable,
-        )
-
-        var activeConnection: ServiceConnection? = null
-        return try {
-            val binder = withTimeoutOrNull(BIND_TIMEOUT_MS) {
-                suspendCancellableCoroutine<IBinder?> { continuation ->
-                    val connection = object : ServiceConnection {
-                        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                            if (continuation.isActive) {
-                                continuation.resume(service)
-                            }
-                        }
-
-                        override fun onServiceDisconnected(name: ComponentName?) {
-                            if (continuation.isActive) {
-                                continuation.resume(null)
-                            }
-                        }
-                    }
-                    activeConnection = connection
-                    try {
-                        gateway.bindUserService(request, connection)
-                    } catch (t: Throwable) {
-                        Log.w(TAG, "Shizuku.bindUserService failed: ${t.message}")
-                        if (continuation.isActive) {
-                            continuation.resume(null)
-                        }
-                    }
-                }
-            }
-
-            if (binder == null) {
-                refreshStatus()
-                return if (!gateway.pingBinder()) {
-                    PrivilegeGrantResult.ShizukuNotRunning
-                } else {
-                    PrivilegeGrantResult.Failed("Timed out or failed while binding Shizuku UserService.")
-                }
-            }
-
-            val service = IShizukuShellService.Stub.asInterface(binder)
-                ?: return PrivilegeGrantResult.Failed("Unable to acquire IShizukuShellService binder interface.")
-
-            val outputs = commands.map { command ->
+    private suspend fun executeGrantsViaUserService(
+        coreCommands: List<String>,
+        optionalCommands: List<String>,
+    ): PrivilegeGrantResult {
+        val callResult = gateway.withBoundShellService(context, BIND_TIMEOUT_MS) { service ->
+            val coreOutputs = coreCommands.map { command ->
                 val bundle = service.runCommand(command)
                 ShizukuShellUserService.commandOutputFromBundle(bundle)
             }
-            ShizukuShellUserService.classifyCommandResults(outputs)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (se: SecurityException) {
-            PrivilegeGrantResult.HyperOsSecurityBlocked(
-                guidance = ShizukuShellUserService.HYPER_OS_SECURITY_GUIDANCE,
-                stderr = se.message.orEmpty(),
-            )
-        } catch (re: RemoteException) {
-            refreshStatus()
-            PrivilegeGrantResult.Failed(
-                message = re.message ?: "RemoteException while executing Shizuku grant commands.",
-                stderr = re.message.orEmpty(),
-            )
-        } catch (t: Throwable) {
-            refreshStatus()
-            val message = t.message ?: t.javaClass.simpleName
-            if (ShizukuShellUserService.isHyperOsSecurityBlocked("", message)) {
-                PrivilegeGrantResult.HyperOsSecurityBlocked(
-                    guidance = ShizukuShellUserService.HYPER_OS_SECURITY_GUIDANCE,
-                    stderr = message,
-                )
-            } else {
-                PrivilegeGrantResult.Failed(message = message, stderr = message)
-            }
-        } finally {
-            activeConnection?.let { connection ->
+            val optionalOutputs = optionalCommands.map { command ->
                 try {
-                    gateway.unbindUserService(request, connection, remove = true)
+                    val bundle = service.runCommand(command)
+                    ShizukuShellUserService.commandOutputFromBundle(bundle)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (re: RemoteException) {
+                    throw re
                 } catch (t: Throwable) {
-                    Log.w(TAG, "Ignoring unbind error in finally: ${t.message}")
+                    ShizukuShellUserService.CommandOutput(
+                        exitCode = -1,
+                        stdout = "",
+                        stderr = t.message ?: t.javaClass.simpleName,
+                    )
+                }
+            }
+            ShizukuShellUserService.classifyBatchGrantResults(
+                coreResults = coreOutputs,
+                optionalResults = optionalOutputs,
+            )
+        }
+
+        return when (callResult) {
+            is ShizukuServiceCallResult.Completed -> callResult.value
+            ShizukuServiceCallResult.BinderDead -> {
+                refreshStatus()
+                PrivilegeGrantResult.ShizukuNotRunning
+            }
+            is ShizukuServiceCallResult.Error -> when (callResult.throwable) {
+                is SecurityException -> PrivilegeGrantResult.HyperOsSecurityBlocked(
+                    guidance = ShizukuShellUserService.HYPER_OS_SECURITY_GUIDANCE,
+                    stderr = callResult.message,
+                )
+                is RemoteException -> {
+                    refreshStatus()
+                    PrivilegeGrantResult.Failed(
+                        message = callResult.message.ifBlank {
+                            "RemoteException while executing Shizuku grant commands."
+                        },
+                        stderr = callResult.message,
+                    )
+                }
+                else -> {
+                    refreshStatus()
+                    if (ShizukuShellUserService.isHyperOsSecurityBlocked("", callResult.message)) {
+                        PrivilegeGrantResult.HyperOsSecurityBlocked(
+                            guidance = ShizukuShellUserService.HYPER_OS_SECURITY_GUIDANCE,
+                            stderr = callResult.message,
+                        )
+                    } else {
+                        PrivilegeGrantResult.Failed(
+                            message = callResult.message,
+                            stderr = callResult.message,
+                        )
+                    }
                 }
             }
         }
@@ -468,8 +447,89 @@ internal class ShizukuPrivilegeGranterImpl @Inject constructor(
     private companion object {
         const val INITIAL_REQUEST_CODE = 1001
         const val PERMISSION_TIMEOUT_MS = 30_000L
-        const val BIND_TIMEOUT_MS = 15_000L
+        const val BIND_TIMEOUT_MS = DEFAULT_SHIZUKU_BIND_TIMEOUT_MS
     }
 }
 
+internal sealed interface ShizukuServiceCallResult<out T> {
+    data class Completed<T>(val value: T) : ShizukuServiceCallResult<T>
+    data object BinderDead : ShizukuServiceCallResult<Nothing>
+    data class Error(val message: String, val throwable: Throwable? = null) : ShizukuServiceCallResult<Nothing>
+}
+
+internal suspend fun <T> ShizukuGateway.withBoundShellService(
+    context: Context,
+    bindTimeoutMs: Long = DEFAULT_SHIZUKU_BIND_TIMEOUT_MS,
+    block: (IShizukuShellService) -> T,
+): ShizukuServiceCallResult<T> {
+    val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val request = UserServiceRequest(
+        componentName = ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
+        daemon = false,
+        processNameSuffix = ShizukuShellUserService.USER_SERVICE_PROCESS_SUFFIX,
+        tag = ShizukuShellUserService.USER_SERVICE_TAG,
+        version = ShizukuShellUserService.USER_SERVICE_VERSION,
+        debuggable = isDebuggable,
+    )
+
+    var activeConnection: ServiceConnection? = null
+    return try {
+        val binder = withTimeoutOrNull(bindTimeoutMs) {
+            suspendCancellableCoroutine<IBinder?> { continuation ->
+                val connection = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                        if (continuation.isActive) {
+                            continuation.resume(service)
+                        }
+                    }
+
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        if (continuation.isActive) {
+                            continuation.resume(null)
+                        }
+                    }
+                }
+                activeConnection = connection
+                try {
+                    bindUserService(request, connection)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Shizuku.bindUserService failed: ${t.message}")
+                    if (continuation.isActive) {
+                        continuation.resume(null)
+                    }
+                }
+            }
+        }
+
+        if (binder == null) {
+            return if (!pingBinder()) {
+                ShizukuServiceCallResult.BinderDead
+            } else {
+                ShizukuServiceCallResult.Error("Timed out or failed while binding Shizuku UserService.")
+            }
+        }
+
+        val service = IShizukuShellService.Stub.asInterface(binder)
+            ?: return ShizukuServiceCallResult.Error("Unable to acquire IShizukuShellService binder interface.")
+
+        ShizukuServiceCallResult.Completed(block(service))
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        ShizukuServiceCallResult.Error(
+            message = t.message ?: t.javaClass.simpleName,
+            throwable = t,
+        )
+    } finally {
+        activeConnection?.let { connection ->
+            try {
+                unbindUserService(request, connection, remove = true)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Ignoring unbind error in finally: ${t.message}")
+            }
+        }
+    }
+}
+
+internal const val DEFAULT_SHIZUKU_BIND_TIMEOUT_MS = 15_000L
 private const val TAG = "ShizukuPrivilegeGranter"

@@ -26,7 +26,7 @@ import org.junit.Test
 class AdbGrantCommandsTest {
 
     @Test
-    fun buildCommands_usesExactPackageNameForAllThreeGrants() {
+    fun buildCommands_usesExactPackageNameForAllFourGrants() {
         val commands = AdbGrantCommands.buildCommands("com.buzbuz.smartautoclicker.debug")
 
         assertEquals(
@@ -34,9 +34,17 @@ class AdbGrantCommandsTest {
                 "pm grant com.buzbuz.smartautoclicker.debug android.permission.WRITE_SECURE_SETTINGS",
                 "appops set com.buzbuz.smartautoclicker.debug ACCESS_RESTRICTED_SETTINGS allow",
                 "appops set com.buzbuz.smartautoclicker.debug RUN_ANY_IN_BACKGROUND allow",
+                "appops set com.buzbuz.smartautoclicker.debug PROJECT_MEDIA allow",
             ),
             commands,
         )
+    }
+
+    @Test
+    fun buildShellScript_includesAllFourExitMarkers() {
+        val script = AdbGrantCommands.buildShellScript("com.buzbuz.smartautoclicker.debug")
+        assertTrue(script.contains("PROJECT_MEDIA allow"))
+        assertTrue(script.contains("__EXIT_3__"))
     }
 
     @Test

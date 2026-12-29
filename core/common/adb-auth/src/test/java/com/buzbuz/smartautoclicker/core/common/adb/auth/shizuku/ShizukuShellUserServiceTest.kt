@@ -50,6 +50,10 @@ class ShizukuShellUserServiceTest {
             "appops set com.buzbuz.smartautoclicker.debug RUN_ANY_IN_BACKGROUND allow",
             ShizukuShellUserService.buildGrantCommand(pkg, GrantCommandType.RUN_ANY_IN_BACKGROUND),
         )
+        assertEquals(
+            "appops set com.buzbuz.smartautoclicker.debug PROJECT_MEDIA allow",
+            ShizukuShellUserService.buildGrantCommand(pkg, GrantCommandType.PROJECT_MEDIA),
+        )
     }
 
     @Test
@@ -76,7 +80,7 @@ class ShizukuShellUserServiceTest {
     }
 
     @Test
-    fun `buildGrantCommands uses provided package name for all three commands`() {
+    fun `buildGrantCommands uses provided package name for all four commands`() {
         val pkg = "com.buzbuz.smartautoclicker.debug"
 
         val commands = ShizukuShellUserService.buildGrantCommands(pkg)
@@ -86,8 +90,27 @@ class ShizukuShellUserServiceTest {
                 "pm grant com.buzbuz.smartautoclicker.debug android.permission.WRITE_SECURE_SETTINGS",
                 "appops set com.buzbuz.smartautoclicker.debug ACCESS_RESTRICTED_SETTINGS allow",
                 "appops set com.buzbuz.smartautoclicker.debug RUN_ANY_IN_BACKGROUND allow",
+                "appops set com.buzbuz.smartautoclicker.debug PROJECT_MEDIA allow",
             ),
             commands,
+        )
+    }
+
+    @Test
+    fun `buildCoreGrantCommands and buildOptionalGrantCommands split core and PROJECT_MEDIA`() {
+        val pkg = "com.buzbuz.smartautoclicker.debug"
+
+        assertEquals(
+            listOf(
+                "pm grant com.buzbuz.smartautoclicker.debug android.permission.WRITE_SECURE_SETTINGS",
+                "appops set com.buzbuz.smartautoclicker.debug ACCESS_RESTRICTED_SETTINGS allow",
+                "appops set com.buzbuz.smartautoclicker.debug RUN_ANY_IN_BACKGROUND allow",
+            ),
+            ShizukuShellUserService.buildCoreGrantCommands(pkg),
+        )
+        assertEquals(
+            listOf("appops set com.buzbuz.smartautoclicker.debug PROJECT_MEDIA allow"),
+            ShizukuShellUserService.buildOptionalGrantCommands(pkg),
         )
     }
 
@@ -185,11 +208,144 @@ class ShizukuShellUserServiceTest {
     }
 
     @Test
+    fun `classifyBatchGrantResults succeeds when core succeeds and optional PROJECT_MEDIA fails`() {
+        val result = ShizukuShellUserService.classifyBatchGrantResults(
+            coreResults = listOf(
+                CommandOutput(0, "core1", ""),
+                CommandOutput(0, "core2", ""),
+                CommandOutput(0, "core3", ""),
+            ),
+            optionalResults = listOf(
+                CommandOutput(255, "", "java.lang.SecurityException: PROJECT_MEDIA not allowed"),
+            ),
+        )
+
+        assertTrue(result is PrivilegeGrantResult.Success)
+        val success = result as PrivilegeGrantResult.Success
+        assertEquals(0, success.exitCode)
+        assertEquals("core1\ncore2\ncore3", success.stdout)
+        assertTrue(success.stderr.contains("PROJECT_MEDIA not allowed"))
+    }
+
+    @Test
+    fun `classifyBatchGrantResults preserves core Failed even when optional has SecurityException`() {
+        val result = ShizukuShellUserService.classifyBatchGrantResults(
+            coreResults = listOf(
+                CommandOutput(0, "", ""),
+                CommandOutput(1, "", "Unknown operation: ACCESS_RESTRICTED_SETTINGS"),
+                CommandOutput(0, "", ""),
+            ),
+            optionalResults = listOf(
+                CommandOutput(255, "", "java.lang.SecurityException: PROJECT_MEDIA not allowed"),
+            ),
+        )
+
+        assertTrue(result is PrivilegeGrantResult.Failed)
+        assertEquals(1, (result as PrivilegeGrantResult.Failed).exitCode)
+    }
+
+    @Test
     fun `executeShellCommand rejects blank command without spawning shell`() {
         val output = ShizukuShellUserService.executeShellCommand("   ")
 
         assertEquals(-1, output.exitCode)
         assertEquals("", output.stdout)
         assertTrue(output.stderr.isNotBlank())
+    }
+
+    @Test
+    fun `parseAllowlistedCommand accepts all exact allowlisted forms`() {
+        val pkg = "com.buzbuz.smartautoclicker"
+        assertEquals(
+            listOf("pm", "list", "users"),
+            ShizukuShellUserService.parseAllowlistedCommand("pm list users"),
+        )
+        assertEquals(
+            listOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
+            ShizukuShellUserService.parseAllowlistedCommand("pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"),
+        )
+        assertEquals(
+            listOf("appops", "set", pkg, "ACCESS_RESTRICTED_SETTINGS", "allow"),
+            ShizukuShellUserService.parseAllowlistedCommand("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow"),
+        )
+        assertEquals(
+            listOf("appops", "set", pkg, "RUN_ANY_IN_BACKGROUND", "allow"),
+            ShizukuShellUserService.parseAllowlistedCommand("appops set $pkg RUN_ANY_IN_BACKGROUND allow"),
+        )
+        assertEquals(
+            listOf("appops", "set", pkg, "PROJECT_MEDIA", "allow"),
+            ShizukuShellUserService.parseAllowlistedCommand("appops set $pkg PROJECT_MEDIA allow"),
+        )
+        assertEquals(
+            listOf("pm", "install-existing", "--user", "10", pkg),
+            ShizukuShellUserService.parseAllowlistedCommand("pm install-existing --user 10 $pkg"),
+        )
+        assertEquals(
+            listOf("pm", "grant", "--user", "10", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
+            ShizukuShellUserService.parseAllowlistedCommand("pm grant --user 10 $pkg android.permission.WRITE_SECURE_SETTINGS"),
+        )
+        assertEquals(
+            listOf("appops", "set", "--user", "10", pkg, "ACCESS_RESTRICTED_SETTINGS", "allow"),
+            ShizukuShellUserService.parseAllowlistedCommand("appops set --user 10 $pkg ACCESS_RESTRICTED_SETTINGS allow"),
+        )
+        assertEquals(
+            listOf("appops", "set", "--user", "10", pkg, "RUN_ANY_IN_BACKGROUND", "allow"),
+            ShizukuShellUserService.parseAllowlistedCommand("appops set --user 10 $pkg RUN_ANY_IN_BACKGROUND allow"),
+        )
+        assertEquals(
+            listOf("appops", "set", "--user", "10", pkg, "PROJECT_MEDIA", "allow"),
+            ShizukuShellUserService.parseAllowlistedCommand("appops set --user 10 $pkg PROJECT_MEDIA allow"),
+        )
+        assertEquals(
+            listOf("mkdir", "-p", "/storage/emulated/10/Download/KlickrSync"),
+            ShizukuShellUserService.parseAllowlistedCommand("mkdir -p /storage/emulated/10/Download/KlickrSync"),
+        )
+        assertEquals(
+            listOf(
+                "cp",
+                "-f",
+                "/storage/emulated/0/Download/KlickrSync/klickr_settings.json",
+                "/storage/emulated/10/Download/KlickrSync/klickr_settings.json",
+            ),
+            ShizukuShellUserService.parseAllowlistedCommand(
+                "cp -f /storage/emulated/0/Download/KlickrSync/klickr_settings.json /storage/emulated/10/Download/KlickrSync/klickr_settings.json",
+            ),
+        )
+    }
+
+    @Test
+    fun `parseAllowlistedCommand and executeShellCommand reject arbitrary or malformed commands`() {
+        val pkg = "com.buzbuz.smartautoclicker"
+        val rejected = listOf(
+            "sh -c id",
+            "rm -rf /",
+            "pm list users; id",
+            "pm list users\nid",
+            "pm  list users",
+            " pm list users",
+            "pm grant $pkg android.permission.READ_CONTACTS",
+            "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && id",
+            "appops set $pkg SYSTEM_ALERT_WINDOW allow",
+            "appops set $pkg PROJECT_MEDIA ignore",
+            "pm install-existing --user 0 $pkg",
+            "pm install-existing --user 010 $pkg",
+            "pm install-existing --user 100000 $pkg",
+            "pm install-existing --user 10 com.bad;id",
+            "mkdir -p /storage/emulated/0/Download/KlickrSync",
+            "mkdir -p /storage/emulated/10/Download/Other",
+            "cp -f /storage/emulated/0/Download/KlickrSync/../x /storage/emulated/10/Download/KlickrSync/../x",
+            "cp -f /storage/emulated/0/Download/KlickrSync/a.json /storage/emulated/10/Download/KlickrSync/b.json",
+            "cp -f /storage/emulated/10/Download/KlickrSync/a.json /storage/emulated/10/Download/KlickrSync/a.json",
+            "cp -f /storage/emulated/0/Download/KlickrSync/a.json /storage/emulated/0/Download/KlickrSync/a.json",
+            "cp -f /storage/emulated/0/Download/KlickrSync/. /storage/emulated/10/Download/KlickrSync/.",
+            "cp -f /storage/emulated/0/Download/KlickrSync/.. /storage/emulated/10/Download/KlickrSync/..",
+        )
+
+        for (command in rejected) {
+            assertEquals("Expected null for '$command'", null, ShizukuShellUserService.parseAllowlistedCommand(command))
+            val output = ShizukuShellUserService.executeShellCommand(command)
+            assertEquals("Expected -1 for '$command'", -1, output.exitCode)
+            assertEquals("Command rejected by allowlist.", output.stderr)
+        }
     }
 }

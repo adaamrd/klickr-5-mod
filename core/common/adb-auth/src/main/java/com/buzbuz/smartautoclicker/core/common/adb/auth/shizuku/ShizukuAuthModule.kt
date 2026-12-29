@@ -16,6 +16,7 @@
  */
 package com.buzbuz.smartautoclicker.core.common.adb.auth.shizuku
 
+import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuMultiUserManager
 import com.buzbuz.smartautoclicker.core.common.adb.auth.domain.ShizukuPrivilegeGranter
 import dagger.Binds
 import dagger.Module
@@ -32,6 +33,12 @@ internal abstract class ShizukuAuthModule {
     abstract fun bindShizukuPrivilegeGranter(
         impl: ShizukuPrivilegeGranterImpl,
     ): ShizukuPrivilegeGranter
+
+    @Binds
+    @Singleton
+    abstract fun bindShizukuMultiUserManager(
+        impl: ShizukuMultiUserManagerImpl,
+    ): ShizukuMultiUserManager
 
     @Binds
     @Singleton

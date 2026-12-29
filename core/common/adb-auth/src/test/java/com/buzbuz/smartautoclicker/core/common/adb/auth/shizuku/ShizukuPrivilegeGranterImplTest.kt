@@ -106,7 +106,7 @@ class ShizukuPrivilegeGranterImplTest {
     }
 
     @Test
-    fun `grantPrivileges requests permission, executes all 3 commands using packageName, and unbinds in finally`() =
+    fun `grantPrivileges requests permission, executes all 4 commands using packageName, and unbinds in finally`() =
         runTest(testDispatcher) {
             installShizukuPackage()
             gateway.binderAlive = true
@@ -147,9 +147,42 @@ class ShizukuPrivilegeGranterImplTest {
                     "pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS",
                     "appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow",
                     "appops set ${context.packageName} RUN_ANY_IN_BACKGROUND allow",
+                    "appops set ${context.packageName} PROJECT_MEDIA allow",
                 ),
                 stub.executedCommands,
             )
+        }
+
+    @Test
+    fun `grantPrivileges succeeds when PROJECT_MEDIA fails with SecurityException text`() =
+        runTest(testDispatcher) {
+            installShizukuPackage()
+            gateway.binderAlive = true
+            gateway.permission = PackageManager.PERMISSION_GRANTED
+            val stub = FakeShellService { command ->
+                if (command.contains("PROJECT_MEDIA")) {
+                    bundleOf(
+                        exitCode = 255,
+                        stdout = "",
+                        stderr = "java.lang.SecurityException: PROJECT_MEDIA not allowed",
+                    )
+                } else {
+                    bundleOf(exitCode = 0, stdout = "ok", stderr = "")
+                }
+            }
+            gateway.onBind = { _, conn ->
+                conn.onServiceConnected(
+                    ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
+                    stub,
+                )
+            }
+
+            val result = createGranter().grantPrivileges()
+
+            assertTrue(result is PrivilegeGrantResult.Success)
+            assertEquals(0, (result as PrivilegeGrantResult.Success).exitCode)
+            assertEquals(4, stub.executedCommands.size)
+            assertEquals(1, gateway.unbindCount)
         }
 
     @Test
@@ -182,7 +215,7 @@ class ShizukuPrivilegeGranterImplTest {
             val blocked = result as PrivilegeGrantResult.HyperOsSecurityBlocked
             assertTrue(blocked.guidance.contains("USB debugging (Security settings)"))
             assertEquals(1, gateway.unbindCount)
-            assertEquals(3, stub.executedCommands.size)
+            assertEquals(4, stub.executedCommands.size)
         }
 
     @Test
@@ -358,6 +391,8 @@ class ShizukuPrivilegeGranterImplTest {
                     "appops set ${context.packageName} ACCESS_RESTRICTED_SETTINGS allow",
                 GrantCommandType.RUN_ANY_IN_BACKGROUND to
                     "appops set ${context.packageName} RUN_ANY_IN_BACKGROUND allow",
+                GrantCommandType.PROJECT_MEDIA to
+                    "appops set ${context.packageName} PROJECT_MEDIA allow",
             )
             val granter = createGranter()
 
@@ -380,6 +415,35 @@ class ShizukuPrivilegeGranterImplTest {
                 assertEquals(index + 1, gateway.unbindCount)
                 assertEquals(true, gateway.lastUnbindRemove)
             }
+        }
+
+    @Test
+    fun `grantSinglePrivilege for PROJECT_MEDIA reports exact failure`() =
+        runTest(testDispatcher) {
+            installShizukuPackage()
+            gateway.binderAlive = true
+            gateway.permission = PackageManager.PERMISSION_GRANTED
+            val stub = FakeShellService {
+                bundleOf(
+                    exitCode = 2,
+                    stdout = "",
+                    stderr = "PROJECT_MEDIA restricted by OEM",
+                )
+            }
+            gateway.onBind = { _, conn ->
+                conn.onServiceConnected(
+                    ComponentName(context.packageName, ShizukuShellUserService::class.java.name),
+                    stub,
+                )
+            }
+
+            val result = createGranter().grantSinglePrivilege(GrantCommandType.PROJECT_MEDIA)
+
+            assertTrue(result is PrivilegeGrantResult.Failed)
+            val failed = result as PrivilegeGrantResult.Failed
+            assertEquals(2, failed.exitCode)
+            assertTrue(failed.message.contains("PROJECT_MEDIA restricted by OEM"))
+            assertEquals(1, gateway.unbindCount)
         }
 
     @Test

@@ -51,6 +51,7 @@ internal object AdbGrantCommands {
             "pm grant $packageName android.permission.WRITE_SECURE_SETTINGS",
             "appops set $packageName ACCESS_RESTRICTED_SETTINGS allow",
             "appops set $packageName RUN_ANY_IN_BACKGROUND allow",
+            "appops set $packageName PROJECT_MEDIA allow",
         )
     }
 

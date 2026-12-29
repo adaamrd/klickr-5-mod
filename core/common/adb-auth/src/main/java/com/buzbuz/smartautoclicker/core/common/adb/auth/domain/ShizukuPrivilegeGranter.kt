@@ -29,6 +29,7 @@ enum class GrantCommandType {
     WRITE_SECURE_SETTINGS,
     ACCESS_RESTRICTED_SETTINGS,
     RUN_ANY_IN_BACKGROUND,
+    PROJECT_MEDIA,
 }
 
 /** Grants Klick'r required shell permissions (`WRITE_SECURE_SETTINGS`, `appops`) through Shizuku. */

@@ -70,7 +70,34 @@ class ShizukuShellUserService() : IShizukuShellService.Stub() {
         private const val STREAM_JOIN_TIMEOUT_MS: Long = 2_000L
         private const val READ_BUFFER_SIZE: Int = 4 * 1024
 
-        private val SAFE_PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*$")
+        internal val SAFE_PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*$")
+        internal val SYNC_FILE_NAME_REGEX = Regex("""^[A-Za-z0-9._-]{1,80}$""")
+
+        private const val WRITE_SECURE_SETTINGS_PERMISSION = "android.permission.WRITE_SECURE_SETTINGS"
+        private const val MIN_SOURCE_USER_ID = 0
+        private const val MIN_SECONDARY_USER_ID = 1
+        private const val MAX_USER_ID = 99_999
+
+        private val ALLOWED_CHARS_REGEX = Regex("""^[A-Za-z0-9._/\- ]+$""")
+        private val SYNC_DIR_REGEX = Regex("""^/storage/emulated/(\d{1,5})/Download/KlickrSync$""")
+        private val SYNC_FILE_PATH_REGEX =
+            Regex("""^/storage/emulated/(\d{1,5})/Download/KlickrSync/([A-Za-z0-9._-]{1,80})$""")
+
+        private val ALLOWED_APPOPS = setOf(
+            "ACCESS_RESTRICTED_SETTINGS",
+            "RUN_ANY_IN_BACKGROUND",
+            "PROJECT_MEDIA",
+        )
+
+        val CORE_GRANT_TYPES: List<GrantCommandType> = listOf(
+            GrantCommandType.WRITE_SECURE_SETTINGS,
+            GrantCommandType.ACCESS_RESTRICTED_SETTINGS,
+            GrantCommandType.RUN_ANY_IN_BACKGROUND,
+        )
+
+        val OPTIONAL_GRANT_TYPES: List<GrantCommandType> = listOf(
+            GrantCommandType.PROJECT_MEDIA,
+        )
 
         private val HYPER_OS_BLOCK_MARKERS = listOf(
             "securityexception",
@@ -79,27 +106,149 @@ class ShizukuShellUserService() : IShizukuShellService.Stub() {
             "not allowed",
         )
 
-        /** Builds a single allowlisted privileged grant command scoped to [packageName]. */
-        fun buildGrantCommand(packageName: String, type: GrantCommandType): String {
+        /** Trims and validates [packageName] against [SAFE_PACKAGE_NAME_REGEX]. */
+        internal fun sanitizePackageName(packageName: String): String {
             val sanitized = packageName.trim()
             require(SAFE_PACKAGE_NAME_REGEX.matches(sanitized)) {
                 "Invalid package name: $packageName"
             }
+            return sanitized
+        }
+
+        /** Strictly validates a sync filename (no traversal, slashes, whitespace, or metacharacters). */
+        internal fun isValidSyncFileName(fileName: String): Boolean {
+            if (fileName == "." || fileName == ".." || fileName.contains("..")) return false
+            return SYNC_FILE_NAME_REGEX.matches(fileName)
+        }
+
+        /**
+         * Parses and strictly validates an allowlisted command into an argv token list for direct
+         * `ProcessBuilder(argv)` execution (never `sh -c`). Returns `null` for any unrecognized or
+         * unsafe command string.
+         */
+        internal fun parseAllowlistedCommand(command: String): List<String>? {
+            if (command.isEmpty() || !ALLOWED_CHARS_REGEX.matches(command)) return null
+            val tokens = command.split(' ')
+            if (tokens.any { it.isEmpty() }) return null
+
+            return when (tokens.size) {
+                3 -> when {
+                    tokens[0] == "pm" && tokens[1] == "list" && tokens[2] == "users" -> tokens
+                    tokens[0] == "mkdir" && tokens[1] == "-p" -> {
+                        val match = SYNC_DIR_REGEX.matchEntire(tokens[2]) ?: return null
+                        parseUserId(match.groupValues[1], MIN_SECONDARY_USER_ID, MAX_USER_ID)
+                            ?: return null
+                        tokens
+                    }
+                    else -> null
+                }
+
+                4 -> when {
+                    tokens[0] == "pm" &&
+                        tokens[1] == "grant" &&
+                        SAFE_PACKAGE_NAME_REGEX.matches(tokens[2]) &&
+                        tokens[3] == WRITE_SECURE_SETTINGS_PERMISSION -> tokens
+
+                    tokens[0] == "cp" && tokens[1] == "-f" -> {
+                        val srcMatch = SYNC_FILE_PATH_REGEX.matchEntire(tokens[2]) ?: return null
+                        val dstMatch = SYNC_FILE_PATH_REGEX.matchEntire(tokens[3]) ?: return null
+                        val srcUser = parseUserId(srcMatch.groupValues[1], MIN_SOURCE_USER_ID, MAX_USER_ID)
+                            ?: return null
+                        val dstUser = parseUserId(dstMatch.groupValues[1], MIN_SECONDARY_USER_ID, MAX_USER_ID)
+                            ?: return null
+                        val srcFile = srcMatch.groupValues[2]
+                        val dstFile = dstMatch.groupValues[2]
+                        if (srcUser == dstUser) return null
+                        if (!isValidSyncFileName(srcFile) || srcFile != dstFile) return null
+                        tokens
+                    }
+
+                    else -> null
+                }
+
+                5 -> when {
+                    tokens[0] == "pm" &&
+                        tokens[1] == "install-existing" &&
+                        tokens[2] == "--user" &&
+                        parseUserId(tokens[3], MIN_SECONDARY_USER_ID, MAX_USER_ID) != null &&
+                        SAFE_PACKAGE_NAME_REGEX.matches(tokens[4]) -> tokens
+
+                    tokens[0] == "appops" &&
+                        tokens[1] == "set" &&
+                        SAFE_PACKAGE_NAME_REGEX.matches(tokens[2]) &&
+                        tokens[3] in ALLOWED_APPOPS &&
+                        tokens[4] == "allow" -> tokens
+
+                    else -> null
+                }
+
+                6 -> if (tokens[0] == "pm" &&
+                    tokens[1] == "grant" &&
+                    tokens[2] == "--user" &&
+                    parseUserId(tokens[3], MIN_SECONDARY_USER_ID, MAX_USER_ID) != null &&
+                    SAFE_PACKAGE_NAME_REGEX.matches(tokens[4]) &&
+                    tokens[5] == WRITE_SECURE_SETTINGS_PERMISSION
+                ) {
+                    tokens
+                } else {
+                    null
+                }
+
+                7 -> if (tokens[0] == "appops" &&
+                    tokens[1] == "set" &&
+                    tokens[2] == "--user" &&
+                    parseUserId(tokens[3], MIN_SECONDARY_USER_ID, MAX_USER_ID) != null &&
+                    SAFE_PACKAGE_NAME_REGEX.matches(tokens[4]) &&
+                    tokens[5] in ALLOWED_APPOPS &&
+                    tokens[6] == "allow"
+                ) {
+                    tokens
+                } else {
+                    null
+                }
+
+                else -> null
+            }
+        }
+
+        private fun parseUserId(token: String, min: Int, max: Int): Int? {
+            if (token.isEmpty() || !token.all { it in '0'..'9' }) return null
+            if (token.length > 1 && token.startsWith('0')) return null
+            val parsed = token.toIntOrNull() ?: return null
+            return parsed.takeIf { it in min..max }
+        }
+
+        /** Builds a single allowlisted privileged grant command scoped to [packageName]. */
+        fun buildGrantCommand(packageName: String, type: GrantCommandType): String {
+            val sanitized = sanitizePackageName(packageName)
             return when (type) {
                 GrantCommandType.WRITE_SECURE_SETTINGS ->
-                    "pm grant $sanitized android.permission.WRITE_SECURE_SETTINGS"
+                    "pm grant $sanitized $WRITE_SECURE_SETTINGS_PERMISSION"
                 GrantCommandType.ACCESS_RESTRICTED_SETTINGS ->
                     "appops set $sanitized ACCESS_RESTRICTED_SETTINGS allow"
                 GrantCommandType.RUN_ANY_IN_BACKGROUND ->
                     "appops set $sanitized RUN_ANY_IN_BACKGROUND allow"
+                GrantCommandType.PROJECT_MEDIA ->
+                    "appops set $sanitized PROJECT_MEDIA allow"
             }
         }
 
-        /** Builds the privileged grant commands scoped to [packageName]. */
+        /** Builds all privileged grant commands (core + optional) scoped to [packageName]. */
         fun buildGrantCommands(packageName: String): List<String> =
             GrantCommandType.entries.map { buildGrantCommand(packageName, it) }
 
-        /** Executes [command] via `sh -c`, draining stdout and stderr concurrently to avoid deadlock. */
+        /** Builds the 3 required core grant commands scoped to [packageName]. */
+        fun buildCoreGrantCommands(packageName: String): List<String> =
+            CORE_GRANT_TYPES.map { buildGrantCommand(packageName, it) }
+
+        /** Builds optional best-effort grant commands (e.g. `PROJECT_MEDIA`) scoped to [packageName]. */
+        fun buildOptionalGrantCommands(packageName: String): List<String> =
+            OPTIONAL_GRANT_TYPES.map { buildGrantCommand(packageName, it) }
+
+        /**
+         * Executes an allowlisted [command] directly via tokenized `ProcessBuilder(argv)` without
+         * invoking `sh -c`, draining stdout and stderr concurrently to avoid deadlock.
+         */
         fun executeShellCommand(command: String): CommandOutput {
             if (command.isBlank()) {
                 return CommandOutput(
@@ -109,9 +258,16 @@ class ShizukuShellUserService() : IShizukuShellService.Stub() {
                 )
             }
 
+            val argv = parseAllowlistedCommand(command)
+                ?: return CommandOutput(
+                    exitCode = -1,
+                    stdout = "",
+                    stderr = "Command rejected by allowlist.",
+                )
+
             var process: Process? = null
             return try {
-                val started = ProcessBuilder("sh", "-c", command)
+                val started = ProcessBuilder(argv)
                     .redirectErrorStream(false)
                     .start()
                 process = started
@@ -217,6 +373,28 @@ class ShizukuShellUserService() : IShizukuShellService.Stub() {
             return PrivilegeGrantResult.Success(
                 stdout = combinedStdout,
                 stderr = combinedStderr,
+                exitCode = 0,
+            )
+        }
+
+        /**
+         * Classifies core privilege grant outputs together with optional best-effort outputs
+         * (such as `PROJECT_MEDIA`). Optional failures—including `SecurityException` or
+         * OEM restrictions—never fail the batch when all core grants succeed.
+         */
+        fun classifyBatchGrantResults(
+            coreResults: List<CommandOutput>,
+            optionalResults: List<CommandOutput>,
+        ): PrivilegeGrantResult {
+            val coreClassification = classifyCommandResults(coreResults)
+            if (coreClassification !is PrivilegeGrantResult.Success) {
+                return coreClassification
+            }
+
+            val allResults = coreResults + optionalResults
+            return PrivilegeGrantResult.Success(
+                stdout = allResults.joinNonBlank { it.stdout },
+                stderr = allResults.joinNonBlank { it.stderr },
                 exitCode = 0,
             )
         }

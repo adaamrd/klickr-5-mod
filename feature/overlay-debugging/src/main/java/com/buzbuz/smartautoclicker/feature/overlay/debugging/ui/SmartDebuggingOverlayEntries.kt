@@ -20,6 +20,8 @@ import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayBackSt
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayEntries
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayEntriesBuilder
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.entry
+import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.diagnostics.QuickDiagnosticsDialogDestination
+import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.diagnostics.QuickDiagnosticsScreen
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.conditiontry.TryImageConditionDestination
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.conditiontry.TryImageConditionScreen
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.eventtry.TryEventDestination
@@ -49,6 +51,9 @@ internal class SmartDebuggingOverlayEntries @Inject constructor(
         }
         entry<DebugReportDestination> {
             DebugReportScreen(backStack = backStack)
+        }
+        entry<QuickDiagnosticsDialogDestination> {
+            QuickDiagnosticsScreen(backStack = backStack)
         }
         entry<DebugReportTimelineFiltersDestination> { destination ->
             DebugReportTimelineFiltersScreen(backStack = backStack, destination = destination)

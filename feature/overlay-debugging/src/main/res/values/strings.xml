@@ -122,5 +122,20 @@
     <string name="item_counter_state_value_same" translatable="false">%1$s</string>
     <string name="item_counter_state_value_changed" translatable="false">%1$s » %2$s</string>
 
+    <!-- Quick Diagnostics dialog -->
+    <string name="dialog_overlay_title_quick_diagnostics" translatable="false">Quick diagnostics</string>
+    <string name="quick_diagnostics_tab_groups" translatable="false">Groups (%1$d)</string>
+    <string name="quick_diagnostics_tab_log" translatable="false">Log (%1$d/%2$d)</string>
+    <string name="quick_diagnostics_fps_chip" translatable="false">%1$s FPS</string>
+    <string name="content_desc_quick_diagnostics_live_fps" translatable="false">Current detection speed: %1$s frames per second</string>
+    <string name="quick_diagnostics_clear_log" translatable="false">Clear</string>
+    <string name="content_desc_quick_diagnostics_clear_log" translatable="false">Clear diagnostic log</string>
+    <string name="quick_diagnostics_groups_empty_title" translatable="false">No active event groups</string>
+    <string name="quick_diagnostics_groups_empty_desc" translatable="false">Start scenario detection to toggle event groups live without stopping screen capture.</string>
+    <string name="quick_diagnostics_log_empty_title" translatable="false">No diagnostic entries</string>
+    <string name="quick_diagnostics_log_empty_desc" translatable="false">Recent event evaluations (up to 30) will appear here as frames are processed.</string>
+    <string name="quick_diagnostics_status_match" translatable="false">Match</string>
+    <string name="quick_diagnostics_status_miss" translatable="false">Miss</string>
+    <string name="quick_diagnostics_entry_frame" translatable="false">#%1$d</string>
 
 </resources>

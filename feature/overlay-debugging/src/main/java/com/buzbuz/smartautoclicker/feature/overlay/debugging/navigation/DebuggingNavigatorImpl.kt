@@ -21,6 +21,7 @@ import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayBackSt
 import com.buzbuz.smartautoclicker.core.domain.model.condition.ScreenCondition
 import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
+import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.diagnostics.QuickDiagnosticsDialogDestination
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.conditiontry.TryImageConditionDestination
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.live.eventtry.TryEventDestination
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.dialog.report.DebugReportDestination
@@ -31,6 +32,10 @@ internal class DebuggingNavigatorImpl @Inject constructor() : DebuggingNavigator
 
     override fun pushDebugReportDialog(backStack: OverlayBackStack) {
         backStack.push(DebugReportDestination)
+    }
+
+    override fun pushQuickDiagnosticsDialog(backStack: OverlayBackStack) {
+        backStack.push(QuickDiagnosticsDialogDestination)
     }
 
     override fun pushTryEventMenu(backStack: OverlayBackStack, scenario: Scenario, triedElement: Event) {

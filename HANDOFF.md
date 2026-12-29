@@ -316,3 +316,31 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
   - Compile-first (`-PabiFilters=arm64-v8a`, `settings`, `display`, `actions`, `processing`, `dumb`): `BUILD SUCCESSFUL`
   - Unit tests (`-PabiFilters=arm64-v8a`, 44 suites): **`648` tests, `0` failures, `0` errors, `0` skipped** (`core:common:settings` `35`, `core:common:display` `50`, `core:common:actions` `147`, `core:smart:processing` `400`, `core:dumb` `16`)
 - **Next Step:** Wave 3B (`S3.4–S3.6` Landscape Mini-HUD, Live Group Switcher / ring-buffer log, Launcher & Backup M3 polish), then Phase 3 release gate via GitHub Actions `build-mod-release.yml`.
+
+---
+
+## 9. Phase 3 Wave 3B & Settings UI Verified (`2026-12-28`)
+
+- **Branch:** `mod-5.0.0-beta01`
+- **Atomic Commits:**
+  - `e89c088` `chore(phase3): lock Wave 3B DataStore keys and live diagnostic hooks` (`16` files)
+  - `cfd581d` `slice(S3.4): add landscape horizontal pill, translucent Mini-HUD, and touch-through debug panel` (`7` files)
+  - `1e8976a` `slice(S3.5): add live quick event group switcher and 30-entry ring-buffer diagnostic log` (`7` files)
+  - `4e84506` `slice(S3.6): polish launcher scenarios with pins, tags, durations, and backup metadata` (`24` files)
+  - `024b211` `feat(settings): expose Wave 3A engine and reliability controls` (`5` files)
+  - Docs commit: `chore(phase3): mark Wave 3B complete in TASK.md and HANDOFF.md` (`TASK.md`, `HANDOFF.md`)
+- **Summary:**
+  - **S3.4:** Added compact Landscape horizontal pill layout (`OverlayMenuButtonRow`), edge-pinned collapsible translucent `Mini-HUD` (`alpha 0.35`, live pulse dot, pinned counter badge, FPS, tap play/pause, long-press expand), and touch-through `LiveDebuggingPanel` on `ScreenOverlay(touchable = false)` (`FLAG_NOT_TOUCHABLE`, Issue `#944`), keeping `Modifier.tutorialMonitored` intact.
+  - **S3.5:** Added live `Quick Event Group Switcher` sheet from the floating menu (toggles any `EventGroup` mid-run without stopping `MediaProjection`) and bounded 30-entry ring-buffer diagnostic log showing condition name, actual confidence vs threshold, and duration.
+  - **S3.6:** Polished Launcher `Scenarios` with DataStore-backed pins, tags, computed durations, group/event counts, and placeholder creation dialog (no literal `"Default name"` pre-fill); added last-backup timestamp and estimated export size metadata to `Backup` UI without altering backup JSON schema or `libs.kotlin.reflect`.
+  - **Wave 3A Settings UI:** Added `Engine & Reliability` section (`20` chars `<= 28`) wiring all 6 Wave 3A `SettingsRepository` APIs (`Adaptive FPS`, `Humanizer`, `Touch Grace Pause`, `Freeze Watchdog`, `Step-Confirm`, `Safety / Coin-Guard`) with safe parsing/clamping and preserved `bezierCurvatureRatio`/`recoveryGroupId`. Per-scenario Persistent Counters picker intentionally deferred.
+- **Verification Gates (all exit code `0`, `-PabiFilters=arm64-v8a`):**
+  - `python3 scripts/static_gate.py --mode strict`: `RESULT: PASS` (`0` R8 `::` violations)
+  - `values/strings.xml`: `80/80` new `<string>` entries marked `translatable="false"` (`40` Wave 1 + `40` Wave 2)
+  - Compile-first: `settings`, `processing`, `navigation`, `designsystem`, `overlays`, `overlay-config-smart`, `overlay-debugging`, `backup`, `launcher`, `smartautoclicker` `compileFDroidDebugKotlin` exit `0`
+  - Unit tests (`197` suites): **`2542` tests, `0` failures, `0` errors, `0` skipped** (`core:common:settings` `43`, `core:smart:processing` `406`, `core:common:designsystem` `34`, `core:common:overlays` `162`, `feature:overlay-config-smart` `1516`, `feature:overlay-debugging` `100`, `feature:backup` `57`, `feature:launcher` `224`)
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429`; `@verifier-3b` used a temporary `/tmp/maven-mirror.init.gradle` redirecting Maven Central to Google's mirror (`https://maven-central.storage-download.googleapis.com/maven2/`) without modifying repo files.
+- **Next Step (Phase 3 Release Gate — Mode A Remote Agents):**
+  - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` (`workflow_dispatch`, `cpp_unlocked=false`) for signed `assembleFDroidRelease -PabiFilters=arm64-v8a`, `:smartautoclicker:lintFDroidDebug`, and `static_gate.py --mode strict --apk`; keep `CPP_LOCK=LOCKED` until Phase 3 APK is verified.
+

@@ -168,7 +168,7 @@
   4. Unit tests cover watchdog trigger/reset, step-confirm timeout, and counter checkpoint restore.
 - **IF STUCK:** Stop after 2 attempts; log in `HANDOFF.md` and `/clear`.
 
-### [ ] S3.4 — Landscape Horizontal Pill + Collapsible `Mini-HUD` + Fix Issue `#944`
+### [x] S3.4 — Landscape Horizontal Pill + Collapsible `Mini-HUD` + Fix Issue `#944`
 - **GOAL:** Minimize screen obstruction in Landscape eFootball and make live debug overlay 100% touch-through.
 - **CONTEXT:**
   - `core/common/designsystem/.../components/overlay/OverlayMenu.kt`
@@ -182,7 +182,7 @@
   4. Targeted UI/overlay tests pass.
 - **IF STUCK:** Stop after 2 attempts; log in `HANDOFF.md` and `/clear`.
 
-### [ ] S3.5 — Live `Quick Event Group Switcher` + 30-Event Ring-Buffer Diagnostic Log
+### [x] S3.5 — Live `Quick Event Group Switcher` + 30-Event Ring-Buffer Diagnostic Log
 - **GOAL:** Toggle `Event Groups` live without stopping `MediaProjection` and inspect why a condition matched/missed.
 - **CONTEXT:**
   - `feature/overlay-config-smart/.../ui/mainmenu/MainMenu.kt` & `MainMenuModel.kt`
@@ -195,7 +195,7 @@
   3. Targeted unit tests pass.
 - **IF STUCK:** Stop after 2 attempts; log in `HANDOFF.md` and `/clear`.
 
-### [ ] S3.6 — Launcher & Backup Material 3 UX Polish (Keep `kotlin-reflect` Untouched)
+### [x] S3.6 — Launcher & Backup Material 3 UX Polish (Keep `kotlin-reflect` Untouched)
 - **GOAL:** Modernize `Scenarios` and `Backup` screens with tags/pins, durations, clean creation dialog, and backup metadata.
 - **CONTEXT:**
   - `feature/launcher/.../ui/scenarios/**` (list, cards, creation dialog)

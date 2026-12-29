@@ -497,4 +497,40 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
 - **Next Step (Mode A):**
   - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and run `static_gate.py --mode strict --cpp-unlocked --apk`.
 
+---
 
+## 15. Language Dialog Crash Fix, ADB/RTL Polish & Safety Sweep (`2026-12-29`)
+
+- **Branch:** `mod-5.0.0-beta01` (base `f245ef3`)
+- **Commit:** `2e90618` `fix(settings): fix Language dialog crash and polish ADB/RTL/reconnect UX` (`8 files changed, 249 insertions(+), 176 deletions(-)`)
+- **Fixes Applied:**
+  1. **`Language` picker crash (`Critical`):** Replaced unwrapped `ChoiceDialog(...)` (which hosts `Column(Modifier.verticalScroll(...))`) inside `Settings`'s vertically scrolling `Box` in `SettingsScreen.kt` (`LanguageSelectorField`) with Material 3 `AlertDialog(...)` (`Column(Modifier.selectableGroup())`, 3 `RadioButtonField` entries, `confirmButton` Cancel `TextButton`), matching `DeleteScenarioDialog` / `ScenarioTagsDialog`. Removed unused `ChoiceDialog`, `Spacer`, and `width` imports. Changed `language?.lowercase()` to `language?.lowercase(Locale.ROOT)` while preserving the `shouldApply` guard for clearing a 3rd locale on `System default`.
+  2. **`ShizukuGrantCard` busy vs. loading (`Minor`):** Split `isGranting` (`state.isShizukuGranting`, wired to `loading`) from `isBusy` (`state.isShizukuGranting || state.grantingCommandType != null`, wired to `enabled = !isBusy` on `Grant via Shizuku`, `Open Shizuku`, and `Refresh`).
+  3. **Visible Settings/ADB feedback (`Medium`):** Added `SnackbarHostState` + `SnackbarHost` on `Settings` `Scaffold`, `AutoAccessibilityFeedback.resolveMessage(context)` (`Context.getString`), and `LaunchedEffect(latestFeedback)` (dismissing active snackbar before showing `SnackbarDuration.Short` with dismiss action). Added monotonic `id: Long = 0L` on `AutoAccessibilityFeedback` with `AtomicLong` `setFeedback(...)` in `SettingsViewModel` (so repeated identical taps re-trigger the snackbar) plus `rememberSaveable` `lastShownFeedbackId` so locale-switch/rotation does not replay a stale snackbar. Kept `FeedbackBannerCard` in place.
+  4. **Stale ADB card copy (`Minor`):** Updated `desc_adb_ashell_commands` in `feature/launcher/src/main/res/values/strings.xml` (preserving `translatable="false"`) and `values-ar/strings.xml` (preserving `tools:ignore="ExtraTranslation"`).
+  5. **Arabic RTL & spacing polish (`Minor`):** Wrapped raw monospace command `Text` (`horizontalScroll`) in `AdbCommandsCard` with `CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr)` and removed the redundant `Spacer(Modifier.width(KlickrTheme.spacing.xs))` after `Text(Modifier.weight(1f))` in the action button `Row`.
+  6. **Lifecycle & DataStore consistency (`Minor`):** Switched `SettingsViewModel.handlePrivilegeGrantResult()` and `onAdbGrantCommandClicked()` to `settingsRepository.awaitAutoAccessibilityEnabled()` (stubbed in `SettingsViewModelTest`). Added `!serviceConnection.isServiceStarted()` re-checks before both post-grant `ensureEnabled(forceCycle = true, cooldownMs = 0L)` retries in `ScenarioViewModel` with two regression tests in `ScenarioViewModelTest`.
+- **Dialog / `verticalScroll` / Diff Safety Sweep (`ea4d2be..HEAD`):**
+  - **Proven additional `Critical` / `High` / `Medium` bugs:** None (`0` extra code commits needed).
+  - **Verified dialog window hosts (`ChoiceDialog` / `DialogScaffold` / `AlertDialogContent`):**
+    - `feature/launcher/.../ConditionsMigrationDialog.kt` (`AlertDialogContent`) -> `ScenarioNavHost.kt` `dialog<ConditionsMigrationRoute>`
+    - `feature/launcher/.../ScenarioNameDialog.kt` (`AlertDialogContent`) -> `ScenarioCopyScreen` / `ScenarioRenameScreen` -> `ScenarioNavHost.kt` `dialog<ScenarioCopyRoute>` / `dialog<ScenarioRenameRoute>`
+    - `feature/launcher/.../ScenarioCreationDialog.kt` (`DialogScaffold`) -> `ScenarioNavHost.kt` `dialog<ScenarioCreationRoute>` in `SheetDialogContainer`
+    - `feature/launcher/.../ScenarioPickerDialog.kt` (`DialogScaffold`) -> `LauncherOverlayEntries.kt` `entry<ScenarioPickerDestination>` (overlay window host)
+    - `feature/backup/.../RenameScenarioDialog.kt` (`AlertDialogContent`) -> wrapped in `androidx.compose.ui.window.Dialog`
+    - `feature/quick-settings-tile/.../ScenarioTileScreen.kt` (`DialogScaffold`) -> `ScenarioTileScreenEntries.kt` `dialog<ScenarioTileRoute>` in `SheetDialogContainer`
+    - `feature/overlay-config-smart/.../ActionTypeSelectionDialog.kt` & `feature/overlay-config-dumb/.../DumbActionTypeSelectionDialog.kt` (`ChoiceDialog`) -> overlay entry hosts (`SmartConfigOverlayEntries.kt`, `DumbConfigOverlayEntries.kt`)
+  - **Nested scroll & diff scan:** `0` files with multiple `verticalScroll`/`LazyColumn`/`LazyVertical*` containers in `feature/launcher`, `feature/backup`, or `feature/quick-settings-tile`; `0` unwrapped `ChoiceDialog` remaining; `0` missing `remember` on added state; `0` `::` callable references in `data class` constructors; forbidden paths untouched; `ShizukuProvider` and `<queries>` intact in `core/common/adb-auth/src/main/AndroidManifest.xml`.
+  - **Minor notes (no change):** `SettingsViewModel.pairAndGrantWireless()` / `grantWirelessAlreadyPaired()` remain serialized by `WirelessAdbPrivilegeGranterImpl.operationMutex` and disabled in UI while busy; `HYPEROS_SECURITY_GUIDANCE` and `adb-auth` internal English messages remain unchanged to preserve existing unit tests.
+- **Verification Gates (Mode A — no keystore/Drive, no `assembleFDroidRelease`, `-PabiFilters=arm64-v8a`):**
+  - `python3 scripts/static_gate.py --mode strict --cpp-unlocked`: exit `0`, `RESULT: PASS`.
+  - XML validation (`feature/launcher/src/main/res/{values,values-ar}/strings.xml`): exit `0`, `XML VALIDATION: PASS` (`223` EN / `223` AR, `0` dups, `0` placeholder mismatches, `0` missing `ExtraTranslation`, `translatable="false"` / `tools:ignore="ExtraTranslation"` intact on `desc_adb_ashell_commands`).
+  - Compile-first (`:feature:launcher:compileFDroidDebugKotlin :smartautoclicker:compileFDroidDebugKotlin`): exit `0`, `BUILD SUCCESSFUL in 8m 32s` (`0` warnings in modified modules).
+  - Unit tests (`:feature:launcher:testFDroidDebugUnitTest :smartautoclicker:testFDroidDebugUnitTest`): exit `0`, `BUILD SUCCESSFUL in 3m 44s`, **`21` suites / `289` tests / `0` failures / `0` errors / `0` skipped**:
+    - `feature/launcher`: `18` suites, `234` tests, `0` fail, `0` err, `0` skip
+    - `smartautoclicker`: `3` suites, `55` tests, `0` fail, `0` err, `0` skip
+  - Lint (`:feature:launcher:lintFDroidDebug`): exit `0`, `BUILD SUCCESSFUL in 5m 4s`, `0` errors, `0` `MissingTranslation`, `0` `ExtraTranslation`, `3` pre-existing `TrustAllX509TrustManager` warnings.
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429` (including via `plugins.gradle.org` for `build-logic:convention`); used scratch `/tmp/maven-mirror.init.gradle` prepending `https://maven-central.storage-download.googleapis.com/maven2/` before `gradlePluginPortal()` (preserving implicit portal in `build-logic`) and rewriting `MavenRepo` URLs, then deleted `/tmp/maven-mirror.init.gradle` before pushing.
+- **Next Step (Mode A):**
+  - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to build the signed `arm64-v8a` release APK and verify `static_gate.py --mode strict --cpp-unlocked --apk`.

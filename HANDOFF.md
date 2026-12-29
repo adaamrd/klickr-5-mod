@@ -344,3 +344,33 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
 - **Next Step (Phase 3 Release Gate — Mode A Remote Agents):**
   - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` (`workflow_dispatch`, `cpp_unlocked=false`) for signed `assembleFDroidRelease -PabiFilters=arm64-v8a`, `:smartautoclicker:lintFDroidDebug`, and `static_gate.py --mode strict --apk`; keep `CPP_LOCK=LOCKED` until Phase 3 APK is verified.
 
+---
+
+## 10. Phase 4 Native C++ Turbo & Finalization Verified (`2026-12-29`)
+
+- **Branch:** `mod-5.0.0-beta01`
+- **Atomic Commits:**
+  - `fb9c788` `slice(S4.1): upgrade OpenCV 4.14.0, NCNN 20261020, and unlock NEON/FP16/OpenMP` (`4` files)
+  - `9d8a221` `slice(S4.2): optimize HSV ROI crop, HSV ColorMatcher, Digits-Only OCR, and OCR throttle` (`11` files)
+  - `f01a9a1` `feat(phase4): add VIBRATE permission and Mini-HUD pinned counter setting` (`6` files)
+  - Docs commit: `chore(phase4): mark S4.1-S4.2 complete in TASK.md and HANDOFF.md` (`TASK.md`, `HANDOFF.md`)
+- **S4.1 Native Toolchain, HAL & OpenMP Verification:**
+  - **OpenCV `4.14.0`** (`core/smart/detection/src/release/opencv/version.txt` = `4.14.0`): `CV_DISABLE_OPTIMIZATION=OFF`, `WITH_OPENMP=OFF` (`Parallel framework: none`), `WITH_CAROTENE=ON`, `WITH_KLEIDICV=ON`, `HAVE_KLEIDICV=ON`, `OpenCV_USED_HAL=carotene (ver 0.0.1);KleidiCV (ver 26.03)` (KleidiCV `26.03` downloaded & built `libkleidicv*.a`; `-DWITH_KLEIDICV=OFF` NOT needed); Baseline `NEON FP16`, Dispatched `NEON_DOTPROD NEON_FP16 NEON_BF16`.
+  - **NCNN `20261020`** (`core/smart/detection/src/release/ncnn/version.txt` = `20261020`): `NCNN_OPENMP=ON`, `OpenMP_SPECTEST_CXX_=TRUE` (`850` `__kmpc_*`/`omp_*` symbols statically linked into `libncnn.so` via `-fopenmp -static-openmp`), `NCNN_ARM82=ON`, `NCNN_ARM82DOT=ON`, `NCNN_ARM82FP16FML=ON`, `NCNN_INT8=OFF`, FP16 enabled via `NCNN_ARM82=1` (`NCNN_FP16:UNINITIALIZED=ON`), `TextDetector::init` & `AlphabetRecognizer::loadModel` set `opt.num_threads = 2`, `opt.use_packing_layout = true`, `opt.lightmode = true`, `opt.use_fp16_packed = true`, `opt.use_fp16_storage = true`, `opt.use_fp16_arithmetic = true`.
+- **S4.2 & S4.3 Summary:**
+  - **S4.2:** `ScreenImage::cropHsv` crops RGBA ROI before converting to HSV (zero full-frame HSV allocation when `hsvValid == false`); `ColorMatcher::matchColorHsv` adds per-pixel HSV tolerance (`HsvTolerance`) while preserving legacy RGB `matchColor(...)`; `TextRecognizer::decode` threads `digitsOnly` (`0123456789:+-.,` + CTC blank) for `TextMatcher::matchNumber` only; `ConditionsVerifier` + `ScenarioProcessor` (`DEFAULT_OCR_MIN_INTERVAL_MS = 500L`) throttle repeated native OCR and call `clearOcrCache()` on scenario start/end, rotation, reset, post-action execution, and inside `StepConfirmGuard` (`awaitStepCleared`).
+  - **S4.3:** Added `android.permission.VIBRATE` in `smartautoclicker/src/main/AndroidManifest.xml` and wired `Mini-HUD pinned counter` setting in Launcher `Settings` (`values/strings.xml` entries marked `translatable="false"`, zero `::` in any `data class`).
+- **Native AAR & ELF 16 KB / `DT_NEEDED` Audit (`:core:smart:detection:assembleFDroidRelease`):**
+  - AAR: `core/smart/detection/build/outputs/aar/detection-fDroid-release.aar` (`6139045` bytes, `sha256=9427b810a20ddb2f5fc25201932468689623ed7747d0d4c89c31aae99b6cf261`).
+  - `readelf -lW`: All `4` `.so` libs (`libncnn.so`, `libopencv_core.so`, `libopencv_imgproc.so`, `libsmartautoclicker.so`) have all `LOAD` segments aligned `0x4000` (`16384`).
+  - `readelf -d`: Zero `libomp.so` or `libc++_shared.so` in `DT_NEEDED` across all `4` `.so` libs; every dependency is Android system (`libandroid.so`, `libjnigraphics.so`, `liblog.so`, `libm.so`, `libdl.so`, `libc.so`, `libz.so`) or packaged in `arm64-v8a/`.
+- **Verification Gates (all exit code `0`, `-PabiFilters=arm64-v8a`):**
+  - `python3 scripts/static_gate.py --mode strict --cpp-unlocked`: `RESULT: PASS`
+  - Compile-first (`compileFDroidDebugKotlin` on `:core:smart:processing`, `:feature:launcher`, `:smartautoclicker`): `BUILD SUCCESSFUL`
+  - Unit tests: `:core:smart:processing` (`25` suites, `415` tests, `0` failures, `0` errors, `0` skipped), `:feature:launcher` (`18` suites, `226` tests, `0` failures, `0` errors, `0` skipped), `:core:smart:detection:testFDroidDebugUnitTest` (`NO-SOURCE` expected).
+- **Environment Note:**
+  - `repo.maven.apache.org` returned HTTP `429`; `@verifier` worked around it using scratch `/tmp/maven-mirror.init.gradle` redirecting Maven Central to `https://maven-central.storage-download.googleapis.com/maven2/` (removed before final push).
+- **Next Step:**
+  - Commit Arabic `values-ar/` localization separately, then trigger GitHub Actions `.github/workflows/build-mod-release.yml` with `cpp_unlocked=true` to produce the signed `arm64-v8a` release APK and run `static_gate.py --mode strict --cpp-unlocked --apk`.
+
+

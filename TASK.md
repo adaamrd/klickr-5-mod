@@ -213,7 +213,7 @@
 
 ## PHASE 4 — Native C++ Turbo Engine (`CPP_LOCK=UNLOCKED` — Single Clean Native Rebuild)
 
-### [ ] S4.1 — OpenCV `4.14.0` + NCNN `20261020` + Unlock `NEON / FP16 / OpenMP` + `DT_NEEDED` Audit
+### [x] S4.1 — OpenCV `4.14.0` + NCNN `20261020` + Unlock `NEON / FP16 / OpenMP` + `DT_NEEDED` Audit
 - **GOAL:** Unlock full Snapdragon 8s Gen 3 (`arm64-v8a`) SIMD/FP16/OpenMP throughput with verified `16 KB` + `DT_NEEDED` safety.
 - **CONTEXT:**
   - `gradle/libs.versions.toml` (`openCv = "4.14.0"`, `ncnn = "20261020"`)
@@ -227,7 +227,7 @@
   4. `python3 scripts/static_gate.py --cpp-unlocked --apk <apk>` confirms ALL `.so` are `0x4000` aligned AND `readelf -d` verifies any non-system `DT_NEEDED` (e.g. `libomp.so`) is either packaged in `lib/arm64-v8a/` (`0x4000`) or statically linked (`-static-openmp`).
 - **IF STUCK:** Stop after 2 attempts; if `libomp.so` is missing from APK or fails `0x4000`, switch to `-static-openmp` or document exact linker error in `HANDOFF.md` and escalate to `Hydrogen xhigh`.
 
-### [ ] S4.2 — C++ `HSV ROI` Crop + `HSV ColorMatcher` + `Digits-Only OCR` + OCR Throttle
+### [x] S4.2 — C++ `HSV ROI` Crop + `HSV ColorMatcher` + `Digits-Only OCR` + OCR Throttle
 - **GOAL:** Eliminate full-screen HSV conversions, improve color matching under game lighting shifts, and accelerate numeric OCR.
 - **CONTEXT:**
   - `core/smart/detection/src/main/cpp/detector/matching/template/template_matcher.cpp:131-136` & `.../images/detection_image.cpp:36-50`

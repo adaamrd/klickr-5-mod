@@ -984,6 +984,7 @@ private fun WirelessAdbCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LoadableButton(
                         text = stringResource(R.string.button_wireless_request_notifications),
@@ -1001,6 +1002,7 @@ private fun WirelessAdbCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (isActiveDiscovery || isBusy) {
                     OutlinedLoadableButton(
@@ -1039,6 +1041,7 @@ private fun WirelessAdbCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(KlickrTheme.spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 LoadableButton(
                     text = stringResource(R.string.button_wireless_pair_and_grant),

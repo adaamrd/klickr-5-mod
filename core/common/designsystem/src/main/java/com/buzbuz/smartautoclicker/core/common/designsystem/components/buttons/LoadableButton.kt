@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 import com.buzbuz.smartautoclicker.core.common.designsystem.preview.ComponentPreviews
@@ -96,7 +97,7 @@ private fun LoadableButtonContent(text: String, loading: Boolean) {
         if (text.isNotEmpty()) Spacer(Modifier.width(ButtonDefaults.IconSpacing))
     }
 
-    if (text.isNotEmpty()) Text(text = text)
+    if (text.isNotEmpty()) Text(text = text, textAlign = TextAlign.Center)
 }
 
 private fun ButtonColors.withEnabledColorsWhenDisabled(): ButtonColors =

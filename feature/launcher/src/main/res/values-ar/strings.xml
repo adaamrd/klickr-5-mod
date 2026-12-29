@@ -179,7 +179,7 @@
     <string name="content_desc_current_scenario">السيناريو الحالي</string>
 
     <!-- Auto-Enable Accessibility & Advanced Binding (Phase 2) -->
-    <string name="list_header_settings_auto_accessibility" tools:ignore="ExtraTranslation">التفعيل التلقائي لإمكانية الوصول والربط المتقدم</string>
+    <string name="list_header_settings_auto_accessibility" tools:ignore="ExtraTranslation">التفعيل التلقائي</string>
     <string name="field_write_secure_settings_title" tools:ignore="ExtraTranslation">WRITE_SECURE_SETTINGS</string>
     <string name="field_write_secure_settings_granted" tools:ignore="ExtraTranslation">ممنوح</string>
     <string name="field_write_secure_settings_not_granted" tools:ignore="ExtraTranslation">غير ممنوح</string>

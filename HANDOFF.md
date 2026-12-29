@@ -404,3 +404,13 @@ Every source, resource, manifest, and test file below is assigned to **one** bui
   - `lintFDroidDebug` (`6` resource modules): `BUILD SUCCESSFUL` (`3m 21s`), `0` errors, `0` `MissingTranslation`, `0` `ExtraTranslation` (`adb-auth` `0/5`, `launcher` `0/3`, `quality`/`backup`/`overlay-config-smart`/`overlay-debugging` `0/0`)
 - **Next Step:**
   - Trigger GitHub Actions `.github/workflows/build-mod-release.yml` (`cpp_unlocked=true`) for signed `arm64-v8a` release APK + `static_gate.py --mode strict --cpp-unlocked --apk`.
+
+---
+
+## 12. ShizukuProvider & Settings UI Polish (2026-12-29)
+
+- **Fixes (from Phase 3 on-device video test):**
+  - `core/common/adb-auth/src/main/AndroidManifest.xml`: Added `rikka.shizuku.ShizukuProvider` (`${applicationId}.shizuku`, `exported="true"`, `multiprocess="false"`, `permission="android.permission.INTERACT_ACROSS_USERS_FULL"`) because `dev.rikka.shizuku:provider:13.1.5` does not auto-declare it, which left `Shizuku.pingBinder()` returning `false`.
+  - `feature/launcher/src/main/res/values/strings.xml` & `values-ar/strings.xml`: Shortened `list_header_settings_auto_accessibility` to `Auto-Accessibility` / `التفعيل التلقائي` to prevent ellipsis truncation on portrait screens.
+  - `core/common/designsystem/.../LoadableButton.kt`: Added `textAlign = TextAlign.Center` so 2-line wrapped button labels center cleanly.
+  - `feature/launcher/.../SettingsScreen.kt`: Added `verticalAlignment = Alignment.CenterVertically` to the three 2-button rows in `WirelessAdbCard`.

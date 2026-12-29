@@ -135,7 +135,7 @@
     <string name="content_desc_current_scenario">Current scenario</string>
 
     <!-- Auto-Enable Accessibility & Advanced Binding (Phase 2) -->
-    <string name="list_header_settings_auto_accessibility" translatable="false">Auto-Enable Accessibility &amp; Advanced Binding</string>
+    <string name="list_header_settings_auto_accessibility" translatable="false">Auto-Accessibility</string>
     <string name="field_write_secure_settings_title" translatable="false">WRITE_SECURE_SETTINGS</string>
     <string name="field_write_secure_settings_granted" translatable="false">Granted</string>
     <string name="field_write_secure_settings_not_granted" translatable="false">Not granted</string>

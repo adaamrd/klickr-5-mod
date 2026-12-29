@@ -27,6 +27,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthReject
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.os.LocaleListCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -88,8 +92,10 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.L
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.buttons.OutlinedLoadableButton
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.CardStyle
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.cards.ContentCard
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.dialogs.ChoiceDialog
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.dividers.HorizontalFieldDivider
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.DataDisplayField
+import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.RadioButtonField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.SelectorField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.SwitchField
 import com.buzbuz.smartautoclicker.core.common.designsystem.components.fields.TextInputField
@@ -324,6 +330,8 @@ internal fun Settings(
                     switches = uiState.switches.filter { it.type.section == SettingsSection.UI },
                     onSwitchClick = onSwitchClick,
                 )
+                HorizontalFieldDivider()
+                LanguageSelectorField()
 
                 EngineReliabilitySection(
                     state = uiState.engineReliability,
@@ -827,6 +835,17 @@ private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
         FeedbackTone.WARNING -> KlickrTheme.colors.warningContainer to KlickrTheme.colors.warning
         FeedbackTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
     }
+    val resolvedArgs = feedback.formatArgs.map { arg ->
+        when (arg) {
+            is FeedbackArg.Text -> arg.value
+            is FeedbackArg.Res -> stringResource(arg.resId)
+        }
+    }.toTypedArray()
+    val message = if (resolvedArgs.isEmpty()) {
+        stringResource(feedback.messageRes)
+    } else {
+        stringResource(feedback.messageRes, *resolvedArgs)
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -836,7 +855,7 @@ private fun FeedbackBannerCard(feedback: AutoAccessibilityFeedback) {
         ),
     ) {
         Text(
-            text = feedback.message,
+            text = message,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(KlickrTheme.spacing.m),
@@ -1205,8 +1224,67 @@ private fun SettingsSwitches(
     }
 }
 
+private enum class AppLanguageOption(
+    val tag: String?,
+    @param:StringRes val labelRes: Int,
+) {
+    SYSTEM(tag = null, labelRes = R.string.field_language_option_system),
+    ARABIC(tag = LANGUAGE_TAG_AR, labelRes = R.string.field_language_option_arabic),
+    ENGLISH(tag = LANGUAGE_TAG_EN, labelRes = R.string.field_language_option_english),
+}
+
+@Composable
+private fun LanguageSelectorField() {
+    var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
+    val appLocales = AppCompatDelegate.getApplicationLocales()
+    val selectedOption = remember(appLocales) {
+        if (appLocales.isEmpty) {
+            AppLanguageOption.SYSTEM
+        } else {
+            when (appLocales.get(0)?.language?.lowercase()) {
+                LANGUAGE_TAG_AR -> AppLanguageOption.ARABIC
+                LANGUAGE_TAG_EN -> AppLanguageOption.ENGLISH
+                else -> AppLanguageOption.SYSTEM
+            }
+        }
+    }
+
+    SelectorField(
+        title = stringResource(R.string.field_language_title),
+        description = FieldDescription.Single(stringResource(selectedOption.labelRes)),
+        onClick = { showLanguageDialog = true },
+    )
+
+    if (showLanguageDialog) {
+        ChoiceDialog(
+            title = stringResource(R.string.field_language_title),
+            choices = AppLanguageOption.entries,
+            onDismissClick = { showLanguageDialog = false },
+            modifier = Modifier.selectableGroup(),
+        ) { option ->
+            RadioButtonField(
+                title = stringResource(option.labelRes),
+                selected = option == selectedOption,
+                onClick = {
+                    showLanguageDialog = false
+                    if (option != selectedOption) {
+                        val targetLocales = if (option.tag == null) {
+                            LocaleListCompat.getEmptyLocaleList()
+                        } else {
+                            LocaleListCompat.forLanguageTags(option.tag)
+                        }
+                        AppCompatDelegate.setApplicationLocales(targetLocales)
+                    }
+                },
+            )
+        }
+    }
+}
+
 private val ContentMaxWidth = 800.dp
 private const val PAIRING_CODE_MAX_LENGTH = 6
+private const val LANGUAGE_TAG_AR = "ar"
+private const val LANGUAGE_TAG_EN = "en"
 
 @ScreenPreviews
 @Composable

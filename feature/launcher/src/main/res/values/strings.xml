@@ -243,4 +243,34 @@
     <string name="error_range_long" translatable="false">Enter a whole number (%1$d–%2$d)</string>
     <string name="error_non_negative_decimal" translatable="false">Enter a valid number ≥ 0</string>
 
+    <!-- Language Picker & Localized Feedback (S5.2) -->
+    <string name="field_language_title" translatable="false">Language</string>
+    <string name="field_language_option_system" translatable="false">System default</string>
+    <string name="field_language_option_arabic" translatable="false">العربية</string>
+    <string name="field_language_option_english" translatable="false">English</string>
+    <string name="feedback_source_shizuku" translatable="false">Shizuku</string>
+    <string name="feedback_source_wireless_adb" translatable="false">Wireless ADB</string>
+    <string name="feedback_shizuku_open_failed" translatable="false">Could not open Shizuku. Make sure it is installed.</string>
+    <string name="feedback_shizuku_opening" translatable="false">Opening Shizuku…</string>
+    <string name="feedback_shizuku_not_installed" translatable="false">Shizuku is not installed.</string>
+    <string name="feedback_shizuku_not_running_opened" translatable="false">Open Shizuku and start the service first.</string>
+    <string name="feedback_shizuku_not_running" translatable="false">Shizuku is installed but not running.</string>
+    <string name="feedback_shizuku_permission_denied" translatable="false">Shizuku permission was denied.</string>
+    <string name="feedback_wireless_invalid_code" translatable="false">Enter a valid 6-digit Wireless debugging pairing code.</string>
+    <string name="feedback_wireless_open_settings_failed" translatable="false">Could not open Wireless debugging settings.</string>
+    <string name="feedback_notification_open_settings_failed" translatable="false">Could not open notification settings.</string>
+    <string name="feedback_wireless_notification_permission_denied" translatable="false">Notification permission is required for the pairing prompt. Allow notifications or enter the 6-digit code in-app.</string>
+    <string name="feedback_permissions_granted" translatable="false">Permissions granted via %1$s.</string>
+    <string name="feedback_hyperos_blocked_source" translatable="false">Blocked by HyperOS security (%1$s).</string>
+    <string name="feedback_hyperos_blocked_detail" translatable="false">Blocked by HyperOS security: %1$s</string>
+    <string name="feedback_hyperos_blocked" translatable="false">Blocked by HyperOS security settings.</string>
+    <string name="feedback_source_failed" translatable="false">%1$s failed: %2$s</string>
+    <string name="feedback_accessibility_enabled" translatable="false">Accessibility service enabled.</string>
+    <string name="feedback_accessibility_restarted" translatable="false">Accessibility service restarted.</string>
+    <string name="feedback_accessibility_already_enabled" translatable="false">Accessibility service is already enabled.</string>
+    <string name="feedback_accessibility_enabled_stopped" translatable="false">Enabled in Settings, but stopped by system. Wait a moment or toggle it in Accessibility settings.</string>
+    <string name="feedback_accessibility_restarted_stopped" translatable="false">Accessibility service cycled, but stopped by system. Wait a moment or toggle it in Accessibility settings.</string>
+    <string name="feedback_write_secure_settings_missing" translatable="false">WRITE_SECURE_SETTINGS is not granted yet. Use Shizuku, Wireless Debugging, or aShell You / ADB below.</string>
+    <string name="feedback_accessibility_enable_failed" translatable="false">Failed to enable accessibility service: %1$s</string>
+
 </resources>

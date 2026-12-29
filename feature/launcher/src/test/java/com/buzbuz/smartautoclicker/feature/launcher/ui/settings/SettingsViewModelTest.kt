@@ -41,6 +41,7 @@ import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.settings.domain.model.SafetyGuardSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.StepConfirmSettings
 import com.buzbuz.smartautoclicker.core.settings.domain.model.TouchGracePauseSettings
+import com.buzbuz.smartautoclicker.feature.launcher.R
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermission
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionState
 import com.buzbuz.smartautoclicker.feature.launcher.domain.usecase.ServicePermissionsUseCase
@@ -479,6 +480,7 @@ class SettingsViewModelTest {
             )
         }
         assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(R.string.feedback_accessibility_enabled, requireUiState().autoAccessibility.feedback?.messageRes)
     }
 
     @Test
@@ -542,6 +544,7 @@ class SettingsViewModelTest {
                 )
             }
             assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+            assertEquals(R.string.feedback_accessibility_restarted, requireUiState().autoAccessibility.feedback?.messageRes)
             assertEquals(0, requireUiState().missingPermissionsCount)
         }
 
@@ -570,7 +573,7 @@ class SettingsViewModelTest {
 
             val feedback = requireUiState().autoAccessibility.feedback
             assertEquals(FeedbackTone.WARNING, feedback?.tone)
-            assertFalse(feedback?.message.orEmpty().contains("already enabled", ignoreCase = true))
+            assertEquals(R.string.feedback_accessibility_enabled_stopped, feedback?.messageRes)
         }
 
     @Test
@@ -595,7 +598,9 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceTimeBy(1_500L)
         testDispatcher.scheduler.runCurrent()
 
-        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+        val feedback = requireUiState().autoAccessibility.feedback
+        assertEquals(FeedbackTone.WARNING, feedback?.tone)
+        assertEquals(R.string.feedback_accessibility_restarted_stopped, feedback?.messageRes)
     }
 
     @Test
@@ -630,7 +635,9 @@ class SettingsViewModelTest {
                 cooldownMs = 0L,
             )
         }
-        assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+        val feedback = requireUiState().autoAccessibility.feedback
+        assertEquals(FeedbackTone.WARNING, feedback?.tone)
+        assertEquals(R.string.feedback_accessibility_restarted_stopped, feedback?.messageRes)
     }
 
     @Test
@@ -651,6 +658,8 @@ class SettingsViewModelTest {
 
         val feedback = requireUiState().autoAccessibility.feedback
         assertEquals(FeedbackTone.ERROR, feedback?.tone)
+        assertEquals(R.string.feedback_hyperos_blocked_detail, feedback?.messageRes)
+        assertEquals(listOf(FeedbackArg.Text("denied")), feedback?.formatArgs)
         assertEquals(HYPEROS_SECURITY_GUIDANCE, feedback?.hyperOsGuidance)
     }
 
@@ -691,6 +700,8 @@ class SettingsViewModelTest {
 
         val feedback = requireUiState().autoAccessibility.feedback
         assertEquals(FeedbackTone.ERROR, feedback?.tone)
+        assertEquals(R.string.feedback_hyperos_blocked_source, feedback?.messageRes)
+        assertEquals(listOf(FeedbackArg.Res(R.string.feedback_source_shizuku)), feedback?.formatArgs)
         assertEquals(HYPEROS_SECURITY_GUIDANCE, feedback?.hyperOsGuidance)
         assertFalse(requireUiState().autoAccessibility.isShizukuGranting)
     }
@@ -703,10 +714,16 @@ class SettingsViewModelTest {
         viewModel.pairAndGrantWireless("12ab")
         coVerify(exactly = 0) { mockWirelessGranter.pairAndGrant(any(), any()) }
         assertEquals(FeedbackTone.WARNING, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(R.string.feedback_wireless_invalid_code, requireUiState().autoAccessibility.feedback?.messageRes)
 
         viewModel.pairAndGrantWireless("123 456")
         coVerify(exactly = 1) { mockWirelessGranter.pairAndGrant("123456", null) }
         assertEquals(FeedbackTone.SUCCESS, requireUiState().autoAccessibility.feedback?.tone)
+        assertEquals(R.string.feedback_permissions_granted, requireUiState().autoAccessibility.feedback?.messageRes)
+        assertEquals(
+            listOf(FeedbackArg.Res(R.string.feedback_source_wireless_adb)),
+            requireUiState().autoAccessibility.feedback?.formatArgs,
+        )
     }
 
     @Test

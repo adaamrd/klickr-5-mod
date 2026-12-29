@@ -382,7 +382,7 @@ class SettingsViewModel @Inject constructor(
             autoAccessibilityActionState.update {
                 it.copy(
                     feedback = AutoAccessibilityFeedback(
-                        message = "Could not open Shizuku. Make sure it is installed.",
+                        messageRes = R.string.feedback_shizuku_open_failed,
                         tone = FeedbackTone.WARNING,
                     )
                 )
@@ -398,10 +398,10 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = if (opened) {
-                                "Opening Shizuku..."
+                            messageRes = if (opened) {
+                                R.string.feedback_shizuku_opening
                             } else {
-                                "Shizuku is not installed."
+                                R.string.feedback_shizuku_not_installed
                             },
                             tone = FeedbackTone.WARNING,
                         )
@@ -415,10 +415,10 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = if (opened) {
-                                "Open Shizuku and start the service first."
+                            messageRes = if (opened) {
+                                R.string.feedback_shizuku_not_running_opened
                             } else {
-                                "Shizuku is installed but not running."
+                                R.string.feedback_shizuku_not_running
                             },
                             tone = FeedbackTone.WARNING,
                         )
@@ -437,7 +437,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val result = shizukuGranter.grantPrivileges()
-                handlePrivilegeGrantResult(result, source = "Shizuku")
+                handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_shizuku))
             } finally {
                 autoAccessibilityActionState.update { it.copy(isShizukuGranting = false) }
                 refreshPermissions()
@@ -459,7 +459,7 @@ class SettingsViewModel @Inject constructor(
             autoAccessibilityActionState.update {
                 it.copy(
                     feedback = AutoAccessibilityFeedback(
-                        message = "Enter a valid 6-digit Wireless debugging pairing code.",
+                        messageRes = R.string.feedback_wireless_invalid_code,
                         tone = FeedbackTone.WARNING,
                     )
                 )
@@ -469,7 +469,7 @@ class SettingsViewModel @Inject constructor(
 
         viewModelScope.launch {
             val result = wirelessGranter.pairAndGrant(sanitizedCode, pairingPortOverride)
-            handlePrivilegeGrantResult(result, source = "Wireless ADB")
+            handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_wireless_adb))
             refreshPermissions()
         }
     }
@@ -477,7 +477,7 @@ class SettingsViewModel @Inject constructor(
     fun grantWirelessAlreadyPaired() {
         viewModelScope.launch {
             val result = wirelessGranter.grantWithPairedConnection()
-            handlePrivilegeGrantResult(result, source = "Wireless ADB")
+            handlePrivilegeGrantResult(result, source = FeedbackArg.Res(R.string.feedback_source_wireless_adb))
             refreshPermissions()
         }
     }
@@ -487,7 +487,7 @@ class SettingsViewModel @Inject constructor(
             autoAccessibilityActionState.update {
                 it.copy(
                     feedback = AutoAccessibilityFeedback(
-                        message = "Could not open Wireless debugging settings.",
+                        messageRes = R.string.feedback_wireless_open_settings_failed,
                         tone = FeedbackTone.WARNING,
                     )
                 )
@@ -500,7 +500,7 @@ class SettingsViewModel @Inject constructor(
             autoAccessibilityActionState.update {
                 it.copy(
                     feedback = AutoAccessibilityFeedback(
-                        message = "Could not open notification settings.",
+                        messageRes = R.string.feedback_notification_open_settings_failed,
                         tone = FeedbackTone.WARNING,
                     )
                 )
@@ -552,7 +552,7 @@ class SettingsViewModel @Inject constructor(
 
     private suspend fun handlePrivilegeGrantResult(
         result: PrivilegeGrantResult,
-        source: String,
+        source: FeedbackArg,
         cooldownMs: Long = 0L,
     ) {
         when (result) {
@@ -569,7 +569,8 @@ class SettingsViewModel @Inject constructor(
                     autoAccessibilityActionState.update {
                         it.copy(
                             feedback = AutoAccessibilityFeedback(
-                                message = "Permissions granted via $source.",
+                                messageRes = R.string.feedback_permissions_granted,
+                                formatArgs = listOf(source),
                                 tone = FeedbackTone.SUCCESS,
                             )
                         )
@@ -581,7 +582,7 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = "Shizuku is not installed.",
+                            messageRes = R.string.feedback_shizuku_not_installed,
                             tone = FeedbackTone.WARNING,
                         )
                     )
@@ -591,7 +592,7 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = "Shizuku is installed but not running.",
+                            messageRes = R.string.feedback_shizuku_not_running,
                             tone = FeedbackTone.WARNING,
                         )
                     )
@@ -601,7 +602,7 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = "Shizuku permission was denied.",
+                            messageRes = R.string.feedback_shizuku_permission_denied,
                             tone = FeedbackTone.WARNING,
                         )
                     )
@@ -611,7 +612,7 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = "Notification permission is required for the pairing prompt. Allow notifications or enter the 6-digit code in-app.",
+                            messageRes = R.string.feedback_wireless_notification_permission_denied,
                             tone = FeedbackTone.WARNING,
                         )
                     )
@@ -621,7 +622,8 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = "Blocked by HyperOS security ($source).",
+                            messageRes = R.string.feedback_hyperos_blocked_source,
+                            formatArgs = listOf(source),
                             tone = FeedbackTone.ERROR,
                             hyperOsGuidance = result.guidance,
                         )
@@ -632,7 +634,8 @@ class SettingsViewModel @Inject constructor(
                 autoAccessibilityActionState.update {
                     it.copy(
                         feedback = AutoAccessibilityFeedback(
-                            message = "$source failed: ${result.message}",
+                            messageRes = R.string.feedback_source_failed,
+                            formatArgs = listOf(source, FeedbackArg.Text(result.message)),
                             tone = FeedbackTone.ERROR,
                         )
                     )
@@ -673,12 +676,12 @@ class SettingsViewModel @Inject constructor(
             AutoAccessibilityEnableResult.Enabled ->
                 if (isServiceRunning) {
                     AutoAccessibilityFeedback(
-                        message = "Accessibility service enabled.",
+                        messageRes = R.string.feedback_accessibility_enabled,
                         tone = FeedbackTone.SUCCESS,
                     )
                 } else {
                     AutoAccessibilityFeedback(
-                        message = "Enabled in Settings, but stopped by system. Wait a moment or toggle it in Accessibility settings.",
+                        messageRes = R.string.feedback_accessibility_enabled_stopped,
                         tone = FeedbackTone.WARNING,
                     )
                 }
@@ -686,12 +689,12 @@ class SettingsViewModel @Inject constructor(
             AutoAccessibilityEnableResult.Restarted ->
                 if (isServiceRunning) {
                     AutoAccessibilityFeedback(
-                        message = "Accessibility service restarted.",
+                        messageRes = R.string.feedback_accessibility_restarted,
                         tone = FeedbackTone.SUCCESS,
                     )
                 } else {
                     AutoAccessibilityFeedback(
-                        message = "Accessibility service cycled, but stopped by system. Wait a moment or toggle it in Accessibility settings.",
+                        messageRes = R.string.feedback_accessibility_restarted_stopped,
                         tone = FeedbackTone.WARNING,
                     )
                 }
@@ -699,33 +702,38 @@ class SettingsViewModel @Inject constructor(
             AutoAccessibilityEnableResult.AlreadyEnabled ->
                 if (isServiceRunning) {
                     AutoAccessibilityFeedback(
-                        message = "Accessibility service is already enabled.",
+                        messageRes = R.string.feedback_accessibility_already_enabled,
                         tone = FeedbackTone.INFO,
                     )
                 } else {
                     AutoAccessibilityFeedback(
-                        message = "Enabled in Settings, but stopped by system. Wait a moment or toggle it in Accessibility settings.",
+                        messageRes = R.string.feedback_accessibility_enabled_stopped,
                         tone = FeedbackTone.WARNING,
                     )
                 }
 
             AutoAccessibilityEnableResult.PermissionMissing ->
                 AutoAccessibilityFeedback(
-                    message = "WRITE_SECURE_SETTINGS is not granted yet. Use Shizuku, Wireless Debugging, or aShell You / ADB below.",
+                    messageRes = R.string.feedback_write_secure_settings_missing,
                     tone = FeedbackTone.WARNING,
                 )
 
             is AutoAccessibilityEnableResult.HyperOsSecurityBlocked ->
                 AutoAccessibilityFeedback(
-                    message = errorMessage?.let { "Blocked by HyperOS security: $it" }
-                        ?: "Blocked by HyperOS security settings.",
+                    messageRes = if (errorMessage != null) {
+                        R.string.feedback_hyperos_blocked_detail
+                    } else {
+                        R.string.feedback_hyperos_blocked
+                    },
+                    formatArgs = errorMessage?.let { listOf(FeedbackArg.Text(it)) }.orEmpty(),
                     tone = FeedbackTone.ERROR,
                     hyperOsGuidance = guidance,
                 )
 
             is AutoAccessibilityEnableResult.Failed ->
                 AutoAccessibilityFeedback(
-                    message = "Failed to enable accessibility service: $message",
+                    messageRes = R.string.feedback_accessibility_enable_failed,
+                    formatArgs = listOf(FeedbackArg.Text(message)),
                     tone = FeedbackTone.ERROR,
                 )
         }

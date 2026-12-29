@@ -82,8 +82,14 @@ data class AdbGrantCommand(
     val command: String,
 )
 
+sealed interface FeedbackArg {
+    data class Text(val value: String) : FeedbackArg
+    data class Res(@param:StringRes val resId: Int) : FeedbackArg
+}
+
 data class AutoAccessibilityFeedback(
-    val message: String,
+    @param:StringRes val messageRes: Int,
+    val formatArgs: List<FeedbackArg> = emptyList(),
     val tone: FeedbackTone,
     val hyperOsGuidance: String? = null,
 )

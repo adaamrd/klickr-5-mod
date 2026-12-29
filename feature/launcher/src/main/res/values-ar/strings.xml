@@ -287,4 +287,34 @@
     <string name="error_range_long" tools:ignore="ExtraTranslation">أدخل عددًا صحيحًا (%1$d–%2$d)</string>
     <string name="error_non_negative_decimal" tools:ignore="ExtraTranslation">أدخل رقمًا صالحًا (0 أو أكبر)</string>
 
+    <!-- Language Picker & Localized Feedback (S5.2) -->
+    <string name="field_language_title" tools:ignore="ExtraTranslation">اللغة</string>
+    <string name="field_language_option_system" tools:ignore="ExtraTranslation">تلقائي حسب النظام</string>
+    <string name="field_language_option_arabic" tools:ignore="ExtraTranslation">العربية</string>
+    <string name="field_language_option_english" tools:ignore="ExtraTranslation">English</string>
+    <string name="feedback_source_shizuku" tools:ignore="ExtraTranslation">Shizuku</string>
+    <string name="feedback_source_wireless_adb" tools:ignore="ExtraTranslation">ADB اللاسلكي</string>
+    <string name="feedback_shizuku_open_failed" tools:ignore="ExtraTranslation">تعذّر فتح Shizuku. تأكد من تثبيته.</string>
+    <string name="feedback_shizuku_opening" tools:ignore="ExtraTranslation">جارٍ فتح Shizuku…</string>
+    <string name="feedback_shizuku_not_installed" tools:ignore="ExtraTranslation">Shizuku غير مثبّت.</string>
+    <string name="feedback_shizuku_not_running_opened" tools:ignore="ExtraTranslation">افتح Shizuku وابدأ تشغيل الخدمة أولاً.</string>
+    <string name="feedback_shizuku_not_running" tools:ignore="ExtraTranslation">Shizuku مثبّت لكنه غير قيد التشغيل.</string>
+    <string name="feedback_shizuku_permission_denied" tools:ignore="ExtraTranslation">تم رفض إذن Shizuku.</string>
+    <string name="feedback_wireless_invalid_code" tools:ignore="ExtraTranslation">أدخل رمز إقران تصحيح الأخطاء اللاسلكي المكوّن من 6 أرقام.</string>
+    <string name="feedback_wireless_open_settings_failed" tools:ignore="ExtraTranslation">تعذّر فتح إعدادات تصحيح الأخطاء اللاسلكي.</string>
+    <string name="feedback_notification_open_settings_failed" tools:ignore="ExtraTranslation">تعذّر فتح إعدادات الإشعارات.</string>
+    <string name="feedback_wireless_notification_permission_denied" tools:ignore="ExtraTranslation">إذن الإشعارات مطلوب لنافذة إدخال رمز الإقران. اسمح بالإشعارات أو أدخل الرمز المكوّن من 6 أرقام داخل التطبيق.</string>
+    <string name="feedback_permissions_granted" tools:ignore="ExtraTranslation">تم منح الأذونات عبر %1$s.</string>
+    <string name="feedback_hyperos_blocked_source" tools:ignore="ExtraTranslation">محظور بواسطة أمان HyperOS (%1$s).</string>
+    <string name="feedback_hyperos_blocked_detail" tools:ignore="ExtraTranslation">محظور بواسطة أمان HyperOS: %1$s</string>
+    <string name="feedback_hyperos_blocked" tools:ignore="ExtraTranslation">محظور بواسطة إعدادات الأمان في HyperOS.</string>
+    <string name="feedback_source_failed" tools:ignore="ExtraTranslation">فشل %1$s: %2$s</string>
+    <string name="feedback_accessibility_enabled" tools:ignore="ExtraTranslation">تم تفعيل خدمة إمكانية الوصول.</string>
+    <string name="feedback_accessibility_restarted" tools:ignore="ExtraTranslation">تمت إعادة تشغيل خدمة إمكانية الوصول.</string>
+    <string name="feedback_accessibility_already_enabled" tools:ignore="ExtraTranslation">خدمة إمكانية الوصول مفعّلة بالفعل.</string>
+    <string name="feedback_accessibility_enabled_stopped" tools:ignore="ExtraTranslation">مفعّلة في الإعدادات لكن أوقفها النظام. انتظر لحظة أو أعد تشغيلها من إعدادات إمكانية الوصول.</string>
+    <string name="feedback_accessibility_restarted_stopped" tools:ignore="ExtraTranslation">تمت إعادة ضبط خدمة إمكانية الوصول لكن أوقفها النظام. انتظر لحظة أو أعد تشغيلها من إعدادات إمكانية الوصول.</string>
+    <string name="feedback_write_secure_settings_missing" tools:ignore="ExtraTranslation">إذن WRITE_SECURE_SETTINGS غير ممنوح بعد. استخدم Shizuku أو تصحيح الأخطاء اللاسلكي أو aShell You / ADB أدناه.</string>
+    <string name="feedback_accessibility_enable_failed" tools:ignore="ExtraTranslation">تعذّر تفعيل خدمة إمكانية الوصول: %1$s</string>
+
 </resources>

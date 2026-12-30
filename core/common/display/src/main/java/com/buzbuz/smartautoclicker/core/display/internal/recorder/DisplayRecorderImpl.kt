@@ -49,6 +49,8 @@ internal class DisplayRecorderImpl @Inject constructor(
 
     /** Virtual display capturing the content of the screen. */
     private var virtualDisplay: VirtualDisplay? = null
+    /** Current size configured on [virtualDisplay], used to skip redundant resizes. */
+    private var currentDisplaySize: Point? = null
     /** Listener to notify upon projection ends. */
     private var stopListener: (() -> Unit)? = null
 
@@ -80,20 +82,41 @@ internal class DisplayRecorderImpl @Inject constructor(
             densityDpi = context.resources.configuration.densityDpi,
             surface = imageReaderProxy.surface,
         )
+        if (virtualDisplay != null) {
+            currentDisplaySize = Point(displaySize)
+        }
     }
 
     override suspend fun resizeDisplay(displaySize: Point): Unit = mutex.withLock {
         val vDisplay = virtualDisplay ?: return
+        if (currentDisplaySize == displaySize && imageReaderProxy.hasReader()) {
+            Log.d(TAG, "Virtual display already at $displaySize, skipping redundant resize")
+            return
+        }
 
         Log.i(TAG, "Resizing virtual display to $displaySize")
 
-        imageReaderProxy.resize(displaySize)
-        vDisplay.surface = imageReaderProxy.surface
+        // Detach the old surface and resize the VirtualDisplay BEFORE closing/recreating ImageReader
+        // and attaching the new Surface. On Android 15/16 (HyperOS), closing an active ImageReader
+        // before detaching or resizing after setSurface can stall frame delivery until app restart.
+        vDisplay.surface = null
         vDisplay.resize(
             displaySize.x,
             displaySize.y,
             context.resources.configuration.densityDpi,
         )
+        imageReaderProxy.resize(displaySize)
+        vDisplay.surface = imageReaderProxy.surface
+        currentDisplaySize = Point(displaySize)
+    }
+
+    override suspend fun refreshCaptureSurface(): Unit = mutex.withLock {
+        val vDisplay = virtualDisplay ?: return
+        if (!imageReaderProxy.hasReader()) return
+
+        Log.w(TAG, "Refreshing stalled VirtualDisplay capture surface")
+        vDisplay.surface = null
+        vDisplay.surface = imageReaderProxy.surface
     }
 
     override suspend fun validateScreenCapture(): Boolean {
@@ -138,6 +161,7 @@ internal class DisplayRecorderImpl @Inject constructor(
             release()
             virtualDisplay = null
         }
+        currentDisplaySize = null
         imageReaderProxy.close()
     }
 

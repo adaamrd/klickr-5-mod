@@ -40,6 +40,7 @@ import com.buzbuz.smartautoclicker.core.processing.data.DetectorEngine
 import com.buzbuz.smartautoclicker.core.processing.data.DetectorState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
 import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.toDetectionState
 import com.buzbuz.smartautoclicker.core.processing.domain.trying.ActionTry
@@ -113,6 +114,8 @@ internal class SmartProcessingRepositoryImpl @Inject constructor(
     override val activeCounters: StateFlow<Map<String, Double>> = detectorEngine.activeCounters
 
     override val diagnosticLog: StateFlow<List<DiagnosticLogEntry>> = detectorEngine.diagnosticLog
+
+    override val lastRunSummary: StateFlow<LastRunSummary?> = detectorEngine.lastRunSummary
 
     private val shouldKeepScreenOn: Flow<Boolean> = _scenarioId
         .combine(detectionState) { id, state ->

@@ -64,6 +64,12 @@ interface DisplayRecorder {
     /** Resize the recorded display, if the screen record is started. */
     suspend fun resizeDisplay(displaySize: Point)
 
+    /**
+     * Detach and reattach the active capture surface to nudge SurfaceFlinger into delivering
+     * a fresh frame if capture stalled after a resize or static screen transition.
+     */
+    suspend fun refreshCaptureSurface() = Unit
+
     /** @return false if the device can't provide frames from the screen capture, true if it can. */
     suspend fun validateScreenCapture(): Boolean
 

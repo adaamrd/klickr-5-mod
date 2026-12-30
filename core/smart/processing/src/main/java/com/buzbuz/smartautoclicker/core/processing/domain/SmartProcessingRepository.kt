@@ -26,6 +26,7 @@ import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
 import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +58,9 @@ interface SmartProcessingRepository : Dumpable {
 
     /** Bounded newest-first ring buffer of recent event evaluation entries (empty when stopped). */
     val diagnosticLog: StateFlow<List<DiagnosticLogEntry>>
+
+    /** Summary of the most recently finished detection session (preserved after stop). */
+    val lastRunSummary: StateFlow<LastRunSummary?>
 
     /** Toggle an event group live on the processing thread for the active session. */
     fun setEventGroupEnabled(groupId: Long, enabled: Boolean)

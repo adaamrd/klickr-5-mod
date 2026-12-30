@@ -16,8 +16,68 @@
  */
 package com.buzbuz.smartautoclicker.core.processing.domain.model
 
+import java.math.BigDecimal
+
 /** Maximum number of entries kept in the live diagnostic ring buffer. */
 const val MAX_DIAGNOSTIC_LOG_ENTRIES = 30
+
+/** Reason why a smart scenario detection session stopped. */
+enum class StopReason {
+    /** All events became disabled (e.g. a counter stop event disabled the scenario). */
+    COMPLETED,
+    /** Internet connectivity was lost during an online session. */
+    NETWORK_LOST,
+    /** Freeze watchdog detected an unchanged screen for the configured timeout. */
+    FREEZE_WATCHDOG,
+    /** Safety guard tripped when a watched counter reached its cap. */
+    SAFETY_GUARD,
+    /** Screen capture (MediaProjection) was revoked by the system or another recorder. */
+    PROJECTION_LOST,
+    /** Stopped manually by the user (overlay button, notification, volume key, or bridge). */
+    USER_STOPPED,
+    /** Stopped due to an unexpected runtime error during startup or processing. */
+    ERROR,
+}
+
+/**
+ * Immutable summary of the most recently finished detection session, preserved after stop so the
+ * user can immediately see exact counter values and why the run ended without losing track.
+ */
+data class LastRunSummary(
+    val scenarioName: String,
+    val stopReason: StopReason,
+    val counters: Map<String, Double>,
+    val durationMs: Long,
+    val timestampMs: Long,
+) {
+    /** True when the run ended unexpectedly and requires user attention. */
+    val isAlert: Boolean
+        get() = stopReason == StopReason.NETWORK_LOST ||
+            stopReason == StopReason.FREEZE_WATCHDOG ||
+            stopReason == StopReason.SAFETY_GUARD ||
+            stopReason == StopReason.PROJECTION_LOST ||
+            stopReason == StopReason.ERROR
+}
+
+/** Formats a counter double cleanly without trailing `.0` decimals. */
+fun formatSummaryCounterValue(value: Double): String {
+    if (value == 0.0) return "0"
+    if (!value.isFinite()) return value.toString()
+    return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+}
+
+/** Formats a run duration in milliseconds as compact `Xs`, `Xm Ys`, or `Xh Ym`. */
+fun formatRunDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs.coerceAtLeast(0L)) / 1_000L
+    val hours = totalSeconds / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
+    val seconds = totalSeconds % 60L
+    return when {
+        hours > 0L -> "${hours}h ${minutes}m"
+        minutes > 0L -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
+    }
+}
 
 /** Read-only snapshot of an event group's runtime state during detection. */
 data class LiveEventGroupState(

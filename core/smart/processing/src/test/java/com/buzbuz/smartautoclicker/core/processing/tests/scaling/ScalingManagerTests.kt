@@ -514,10 +514,10 @@ class ScalingManagerTests {
     @Test
     fun `alignWidthToRowStride aligns width down to 64 when at least 128 and 16 otherwise`() {
         val cases = listOf(
-            Point(1080, 1920) to Point(1024, 1920),
+            Point(1080, 1920) to Point(1024, 1820),
             Point(128, 200) to Point(128, 200),
-            Point(127, 200) to Point(112, 200),
-            Point(1000, 2000) to Point(960, 2000),
+            Point(127, 200) to Point(112, 176),
+            Point(1000, 2000) to Point(960, 1920),
             Point(16, 100) to Point(16, 100),
             Point(15, 100) to Point(15, 100),
             Point(1, 100) to Point(1, 100),
@@ -556,18 +556,18 @@ class ScalingManagerTests {
             events = emptyList(),
             alignWidthToRowStride = true,
         )
-        Assert.assertEquals(Point(1024, 1920), scaled)
+        Assert.assertEquals(Point(1024, 1820), scaled)
 
         Assert.assertEquals(Point(0, 0), scalingManager.scaleUpDetectionResult(Point(0, 0)))
-        Assert.assertEquals(Point(270, 480), scalingManager.scaleUpDetectionResult(Point(256, 480)))
-        Assert.assertEquals(Point(540, 960), scalingManager.scaleUpDetectionResult(Point(512, 960)))
-        Assert.assertEquals(Point(1080, 1920), scalingManager.scaleUpDetectionResult(Point(1024, 1920)))
+        Assert.assertEquals(Point(270, 480), scalingManager.scaleUpDetectionResult(Point(256, 455)))
+        Assert.assertEquals(Point(540, 960), scalingManager.scaleUpDetectionResult(Point(512, 910)))
+        Assert.assertEquals(Point(1080, 1920), scalingManager.scaleUpDetectionResult(Point(1024, 1820)))
     }
 
     @Test
-    fun `alignWidthToRowStride with downscaling tracks separate X and Y ratios`() {
+    fun `alignWidthToRowStride with downscaling preserves aspect ratio without letterbox drift`() {
         val screenSize = Point(1000, 2000)
-        val quality = 1000.0 // raw = 500x1000 -> aligned = 448x1000
+        val quality = 1000.0 // raw = 500x1000 -> aligned = 448x896 (exact 1:2 aspect ratio)
         val condition = createTestCondition(
             id = 1L,
             evtId = 1L,
@@ -583,27 +583,42 @@ class ScalingManagerTests {
             alignWidthToRowStride = true,
         )
 
-        Assert.assertEquals(Point(448, 1000), scaled)
-        Assert.assertEquals(Point(500, 1000), scalingManager.scaleUpDetectionResult(Point(224, 500)))
-        Assert.assertEquals(Point(1000, 2000), scalingManager.scaleUpDetectionResult(Point(448, 1000)))
+        Assert.assertEquals(Point(448, 896), scaled)
+        Assert.assertEquals(Point(500, 1000), scalingManager.scaleUpDetectionResult(Point(224, 448)))
+        Assert.assertEquals(Point(1000, 2000), scalingManager.scaleUpDetectionResult(Point(448, 896)))
 
         val info = scalingManager.getScreenConditionScalingInfo(condition) as ScreenConditionScalingInfo.Image
-        Assert.assertEquals(Rect(112, 100, 224, 200), info.imageArea)
-        Assert.assertEquals(Rect(0, 0, 448, 1000), info.detectionArea)
+        Assert.assertEquals(Rect(112, 90, 224, 180), info.imageArea)
+        Assert.assertEquals(Rect(0, 0, 448, 896), info.detectionArea)
+    }
+
+    @Test
+    fun `alignWidthToRowStride preserves Poco F6 portrait and landscape aspect ratios`() {
+        mockDisplayConfigManager.mockDisplayConfig(Point(1220, 2712))
+        Assert.assertEquals(
+            Point(512, 1138),
+            scalingManager.startScaling(1200.0, emptyList(), alignWidthToRowStride = true),
+        )
+
+        mockDisplayConfigManager.mockDisplayConfig(Point(2712, 1220))
+        Assert.assertEquals(
+            Point(1280, 576),
+            scalingManager.startScaling(1322.0, emptyList(), alignWidthToRowStride = true),
+        )
     }
 
     @Test
     fun `alignWidthToRowStride persists across refreshScaling and resets on stopScaling`() {
         mockDisplayConfigManager.mockDisplayConfig(Point(1080, 2400))
         Assert.assertEquals(
-            Point(1024, 2400),
+            Point(1024, 2276),
             scalingManager.startScaling(TEST_MAX_QUALITY, emptyList(), alignWidthToRowStride = true),
         )
 
-        // Landscape refresh keeps alignment enabled
+        // Landscape refresh keeps alignment enabled and preserves aspect ratio
         mockDisplayConfigManager.mockDisplayConfig(Point(2400, 1080))
-        Assert.assertEquals(Point(2368, 1080), scalingManager.refreshScaling())
-        Assert.assertEquals(Point(1200, 540), scalingManager.scaleUpDetectionResult(Point(1184, 540)))
+        Assert.assertEquals(Point(2368, 1066), scalingManager.refreshScaling())
+        Assert.assertEquals(Point(1200, 540), scalingManager.scaleUpDetectionResult(Point(1184, 533)))
 
         // stopScaling resets alignment flag so a fresh unaligned startScaling stays unaligned
         scalingManager.stopScaling()

@@ -95,8 +95,19 @@ class ScalingManager @Inject constructor(
         val scaledScreenSize =
             if (alignWidthToRowStride) {
                 val alignedWidth = alignWidth(rawScaledSize.x, displaySize.x)
-                if (alignedWidth == rawScaledSize.x) rawScaledSize
-                else Point(alignedWidth, rawScaledSize.y)
+                if (alignedWidth == rawScaledSize.x) {
+                    rawScaledSize
+                } else if (displaySize.x > 0 && displaySize.y > 0) {
+                    // Preserve the display aspect ratio so Android VirtualDisplay never
+                    // letterboxes the capture with top/bottom black bars that shift Y coordinates.
+                    val alignedRatio = alignedWidth.toDouble() / displaySize.x
+                    val alignedHeight = (displaySize.y * alignedRatio)
+                        .roundToInt()
+                        .coerceIn(1, displaySize.y)
+                    Point(alignedWidth, alignedHeight)
+                } else {
+                    Point(alignedWidth, rawScaledSize.y)
+                }
             } else {
                 rawScaledSize
             }

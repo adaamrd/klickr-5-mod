@@ -319,4 +319,53 @@ class DisplayRecorderTests {
         displayRecorder.stopScreenRecord()
         assertEquals(1L, displayRecorder.frameGenerationId)
     }
+
+    @Test
+    fun resizeDisplay_skipsWhenSameSize() = runBlocking {
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+        displayRecorder.startScreenRecord(TEST_DATA_DISPLAY_SIZE)
+
+        displayRecorder.resizeDisplay(Point(TEST_DATA_DISPLAY_SIZE_WIDTH, TEST_DATA_DISPLAY_SIZE_HEIGHT))
+
+        verify(mockVirtualDisplay, never()).resize(
+            TEST_DATA_DISPLAY_SIZE_WIDTH,
+            TEST_DATA_DISPLAY_SIZE_HEIGHT,
+            TEST_DATA_DENSITY_DPI,
+        )
+        assertEquals(1, ShadowImageReader.getInstanceCreationCount())
+    }
+
+    @Test
+    fun resizeDisplay_detachesSurfaceResizesThenReattachesNewSurface() = runBlocking {
+        val newSize = Point(640, 480)
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+        displayRecorder.startScreenRecord(TEST_DATA_DISPLAY_SIZE)
+
+        displayRecorder.resizeDisplay(newSize)
+
+        inOrder(mockVirtualDisplay, mockImageReader).apply {
+            verify(mockVirtualDisplay).surface = null
+            verify(mockVirtualDisplay).resize(newSize.x, newSize.y, TEST_DATA_DENSITY_DPI)
+            verify(mockImageReader).close()
+            verify(mockVirtualDisplay).surface = mockSurface
+        }
+        assertEquals(2, ShadowImageReader.getInstanceCreationCount())
+    }
+
+    @Test
+    fun refreshCaptureSurface_detachesAndReattachesSurface() = runBlocking {
+        displayRecorder.startProjection(TEST_DATA_RESULT_CODE, TEST_DATA_PROJECTION_DATA_INTENT,
+            mockStoppedListener::onStopped)
+        displayRecorder.startScreenRecord(TEST_DATA_DISPLAY_SIZE)
+
+        displayRecorder.refreshCaptureSurface()
+
+        inOrder(mockVirtualDisplay).apply {
+            verify(mockVirtualDisplay).surface = null
+            verify(mockVirtualDisplay).surface = mockSurface
+        }
+        Unit
+    }
 }

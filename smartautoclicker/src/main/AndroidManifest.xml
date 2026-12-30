@@ -35,6 +35,8 @@
     <!-- Needed by NsdManager for built-in Wireless Debugging mDNS service discovery. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Needed to detect internet loss during online automation sessions and auto-stop safely. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Needed for Watchdog / SafetyGuard high-importance vibration alerts. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Needed for optional BYOK AI providers and local loopback bridge. -->

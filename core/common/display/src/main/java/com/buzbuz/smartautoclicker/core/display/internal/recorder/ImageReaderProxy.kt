@@ -58,6 +58,8 @@ internal class ImageReaderProxy @Inject constructor(
     val surface: Surface
         get() = imageReader!!.surface
 
+    fun hasReader(): Boolean = imageReader != null
+
     fun resize(size: Point) {
         lastFrame = null
         copyImageRow = IntArray(size.x)

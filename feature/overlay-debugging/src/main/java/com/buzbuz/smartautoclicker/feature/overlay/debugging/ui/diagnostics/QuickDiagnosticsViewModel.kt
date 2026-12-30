@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
@@ -37,18 +38,26 @@ class QuickDiagnosticsViewModel @Inject constructor(
 
     private val selectedTab = MutableStateFlow(QuickDiagnosticsTab.GROUPS)
 
-    val uiState: StateFlow<QuickDiagnosticsUiState> = combine(
+    private val sessionMetrics = combine(
         smartProcessingRepository.detectionState,
         smartProcessingRepository.currentFps,
+        smartProcessingRepository.lastRunSummary.onStart { emit(null) },
+    ) { detectionState, currentFps, lastRunSummary ->
+        Triple(detectionState == DetectionState.DETECTING, currentFps, lastRunSummary)
+    }
+
+    val uiState: StateFlow<QuickDiagnosticsUiState> = combine(
+        sessionMetrics,
         smartProcessingRepository.activeEventGroups,
         smartProcessingRepository.diagnosticLog,
         selectedTab,
-    ) { detectionState, currentFps, eventGroups, diagnosticEntries, tab ->
+    ) { (isDetecting, currentFps, lastRunSummary), eventGroups, diagnosticEntries, tab ->
         QuickDiagnosticsUiState(
-            isDetecting = detectionState == DetectionState.DETECTING,
+            isDetecting = isDetecting,
             currentFps = currentFps,
             eventGroups = eventGroups,
             diagnosticEntries = diagnosticEntries.take(MAX_DIAGNOSTIC_LOG_ENTRIES),
+            lastRunSummary = lastRunSummary,
             selectedTab = tab,
         )
     }.stateIn(

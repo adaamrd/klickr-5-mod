@@ -31,6 +31,8 @@ import com.buzbuz.smartautoclicker.core.common.tutorial.domain.TutorialRepositor
 import com.buzbuz.smartautoclicker.core.common.tutorial.domain.model.Tip
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
+import com.buzbuz.smartautoclicker.core.processing.domain.model.StopReason
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.smart.debugging.domain.DebuggingRepository
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.domain.EditionRepository
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
@@ -126,11 +129,14 @@ internal class MainMenuModel @Inject constructor(
         settingsRepository.miniHudPinnedCounterNameFlow,
         smartProcessingRepository.activeCounters,
         smartProcessingRepository.currentFps,
-    ) { isMenuCollapsed, pinnedCounterName, activeCounters, currentFps ->
+        smartProcessingRepository.lastRunSummary.onStart { emit(null) },
+    ) { isMenuCollapsed, pinnedCounterName, activeCounters, currentFps, lastRunSummary ->
         MiniHudState(
             isMenuCollapsed = isMenuCollapsed,
-            counterText = formatMiniHudCounterText(activeCounters, pinnedCounterName),
+            pinnedCounterName = pinnedCounterName,
+            activeCounters = activeCounters,
             currentFps = formatFpsInt(currentFps),
+            lastRunSummary = lastRunSummary,
         )
     }
 
@@ -142,13 +148,21 @@ internal class MainMenuModel @Inject constructor(
         debuggingRepository.isLiveDebugging,
         miniHudState,
     ) { isDetecting, isStartEnabled, isProjectionStarted, isLiveDebugging, hudState ->
+        val lastSummary = if (!isDetecting) hudState.lastRunSummary else null
+        val countersForDisplay = when {
+            hudState.activeCounters.isNotEmpty() -> hudState.activeCounters
+            lastSummary != null -> lastSummary.counters
+            else -> emptyMap()
+        }
         MainMenuUiState(
             isDetecting = isDetecting,
             isPlayButtonEnabled = isStartEnabled,
             isProjectionErrorVisible = !isProjectionStarted,
             isDebugPanelVisible = isLiveDebugging,
             isMenuCollapsed = hudState.isMenuCollapsed,
-            miniHudCounterText = hudState.counterText,
+            miniHudCounterText = formatMiniHudCounterText(countersForDisplay, hudState.pinnedCounterName),
+            miniHudStatusBadge = lastSummary?.let { formatMiniHudStopBadge(it.stopReason) },
+            isMiniHudAlert = lastSummary?.isAlert == true,
             currentFps = hudState.currentFps,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -269,9 +283,21 @@ internal class MainMenuModel @Inject constructor(
 
 private data class MiniHudState(
     val isMenuCollapsed: Boolean,
-    val counterText: String?,
+    val pinnedCounterName: String,
+    val activeCounters: Map<String, Double>,
     val currentFps: Int,
+    val lastRunSummary: LastRunSummary?,
 )
+
+internal fun formatMiniHudStopBadge(reason: StopReason): String? = when (reason) {
+    StopReason.COMPLETED -> "✓"
+    StopReason.NETWORK_LOST -> "! Net"
+    StopReason.FREEZE_WATCHDOG -> "! Freeze"
+    StopReason.SAFETY_GUARD -> "! Cap"
+    StopReason.PROJECTION_LOST -> "! Screen"
+    StopReason.ERROR -> "! Err"
+    StopReason.USER_STOPPED -> null
+}
 
 internal fun formatMiniHudCounterText(
     activeCounters: Map<String, Double>,

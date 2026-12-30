@@ -25,6 +25,8 @@ package com.buzbuz.smartautoclicker.feature.overlay.config.smart.ui.mainmenu
  * @param isDebugPanelVisible true if the live debugging panel should be displayed in the touch-through screen overlay.
  * @param isMenuCollapsed true when the floating menu is collapsed to the compact translucent Mini-HUD capsule.
  * @param miniHudCounterText formatted pinned counter text for the Mini-HUD, or null when unavailable.
+ * @param miniHudStatusBadge compact stop-reason badge (e.g. `✓`, `! Net`) shown after a run finishes.
+ * @param isMiniHudAlert true when the last run ended with an alert (network/capture/freeze/cap/error).
  * @param currentFps rounded detection cadence in frames per second for the Mini-HUD.
  */
 data class MainMenuUiState(
@@ -34,5 +36,7 @@ data class MainMenuUiState(
     val isDebugPanelVisible: Boolean,
     val isMenuCollapsed: Boolean = false,
     val miniHudCounterText: String? = null,
+    val miniHudStatusBadge: String? = null,
+    val isMiniHudAlert: Boolean = false,
     val currentFps: Int = 0,
 )

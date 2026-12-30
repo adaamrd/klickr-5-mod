@@ -18,6 +18,7 @@ package com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.diagnostics
 
 import androidx.compose.runtime.Immutable
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
 import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 import java.util.Locale
 
@@ -34,6 +35,7 @@ data class QuickDiagnosticsUiState(
     val currentFps: Float = 0f,
     val eventGroups: List<LiveEventGroupState> = emptyList(),
     val diagnosticEntries: List<DiagnosticLogEntry> = emptyList(),
+    val lastRunSummary: LastRunSummary? = null,
     val selectedTab: QuickDiagnosticsTab = QuickDiagnosticsTab.GROUPS,
 ) {
     val formattedFps: String

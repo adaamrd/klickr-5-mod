@@ -47,6 +47,8 @@ import com.buzbuz.smartautoclicker.core.domain.model.event.EventExecutionFlow
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.processing.data.DetectorEngine
 import com.buzbuz.smartautoclicker.core.processing.data.DetectorState
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.SessionNetworkMonitor
+import com.buzbuz.smartautoclicker.core.processing.domain.model.StopReason
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScalingManager
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScreenConditionScalingInfo
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListener
@@ -322,6 +324,140 @@ class DetectorEngineAdaptiveFpsTests {
         } finally {
             stopDetection(engine)
         }
+    }
+
+    @Test
+    fun processScreenImages_consecutiveNullFrames_refreshesCaptureSurface() = runTest {
+        coEvery { mockDisplayRecorder.acquireLatestBitmap() } returns null
+
+        val engine = startDetection(events = emptyList(), counters = emptyList())
+        try {
+            // 50 consecutive null frames at 20ms each = 1000ms triggers one refreshCaptureSurface()
+            advanceTimeBy(1_050L)
+            coVerify(atLeast = 1) { mockDisplayRecorder.refreshCaptureSurface() }
+        } finally {
+            stopDetection(engine)
+        }
+    }
+
+    @Test
+    fun startDetection_unexpectedStartupError_recoversToRecording() = runTest {
+        every { mockImageDetector.init() } throws IllegalStateException("Simulated native init failure")
+
+        val engine = DetectorEngine(
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            displayConfigManager = mockDisplayConfigManager,
+            bitmapRepository = mockBitmapRepository,
+            scalingManager = mockScalingManager,
+            displayRecorder = mockDisplayRecorder,
+            actionExecutor = mockActionExecutor,
+            settingsRepository = mockSettingsRepository,
+            appComponentsProvider = mockAppComponentsProvider,
+            debuggingListener = mockDebuggingListener,
+            ocrModelsRepository = mockOcrModelsRepository,
+            thirdPartyRepository = TestThirdPartyRepository,
+        )
+
+        engine.startScreenRecord(0, mockIntent, null)
+        advanceTimeBy(1)
+        assertEquals(DetectorState.RECORDING, engine.state.value)
+
+        engine.startDetection(
+            context = mockContext,
+            scenario = TEST_SCENARIO,
+            eventGroups = emptyList(),
+            counters = emptyList(),
+            liveDebugging = false,
+            generateReport = false,
+            imageDetectorFactory = { mockImageDetector },
+        )
+        advanceTimeBy(1)
+
+        assertEquals(DetectorState.RECORDING, engine.state.value)
+        engine.stopScreenRecord()
+        advanceTimeBy(1)
+        assertEquals(DetectorState.CREATED, engine.state.value)
+    }
+
+    @Test
+    fun stopScreenRecord_fromErrorState_resetsToCreated() = runTest {
+        coEvery { mockDisplayRecorder.validateScreenCapture() } returns false
+
+        val engine = DetectorEngine(
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            displayConfigManager = mockDisplayConfigManager,
+            bitmapRepository = mockBitmapRepository,
+            scalingManager = mockScalingManager,
+            displayRecorder = mockDisplayRecorder,
+            actionExecutor = mockActionExecutor,
+            settingsRepository = mockSettingsRepository,
+            appComponentsProvider = mockAppComponentsProvider,
+            debuggingListener = mockDebuggingListener,
+            ocrModelsRepository = mockOcrModelsRepository,
+            thirdPartyRepository = TestThirdPartyRepository,
+        )
+
+        engine.startScreenRecord(0, mockIntent, null)
+        advanceTimeBy(1)
+        assertEquals(DetectorState.ERROR_SCREEN_IMAGE_CAPTURE_FAILED, engine.state.value)
+
+        engine.stopScreenRecord()
+        advanceTimeBy(1)
+        assertEquals(DetectorState.CREATED, engine.state.value)
+    }
+
+    @Test
+    fun processScreenImages_networkDisconnect_autoStopsAndPublishesLastRunSummary() = runTest {
+        var shouldDisconnect = false
+        val fakeMonitor = object : SessionNetworkMonitor {
+            override fun start(context: Context, nowMs: Long) = Unit
+            override fun shouldAutoStopForDisconnect(nowMs: Long, graceMs: Long): Boolean = shouldDisconnect
+            override fun stop() = Unit
+        }
+
+        val engine = DetectorEngine(
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            displayConfigManager = mockDisplayConfigManager,
+            bitmapRepository = mockBitmapRepository,
+            scalingManager = mockScalingManager,
+            displayRecorder = mockDisplayRecorder,
+            actionExecutor = mockActionExecutor,
+            settingsRepository = mockSettingsRepository,
+            appComponentsProvider = mockAppComponentsProvider,
+            debuggingListener = mockDebuggingListener,
+            ocrModelsRepository = mockOcrModelsRepository,
+            thirdPartyRepository = TestThirdPartyRepository,
+        ).apply {
+            monotonicNanos = { fakeNanoTime }
+            uptimeMillis = { fakeUptimeMs }
+            networkMonitorFactory = { fakeMonitor }
+        }
+
+        coEvery { mockDisplayRecorder.acquireLatestBitmap() } returns null
+        engine.startScreenRecord(0, mockIntent, null)
+        advanceTimeBy(1)
+
+        engine.startDetection(
+            context = mockContext,
+            scenario = TEST_SCENARIO,
+            eventGroups = emptyList(),
+            counters = listOf(Counter(counterName = "skilled", defaultValue = 42.0, scenarioId = TEST_SCENARIO.id)),
+            liveDebugging = false,
+            generateReport = false,
+            imageDetectorFactory = { mockImageDetector },
+        )
+        advanceTimeBy(1)
+        assertEquals(DetectorState.DETECTING, engine.state.value)
+
+        shouldDisconnect = true
+        fakeUptimeMs = 15_000L
+        advanceTimeBy(40)
+
+        assertEquals(DetectorState.RECORDING, engine.state.value)
+        val summary = engine.lastRunSummary.value
+        assertEquals(StopReason.NETWORK_LOST, summary?.stopReason)
+        assertEquals(42.0, summary?.counters?.get("skilled") ?: -1.0, 0.001)
+        assertEquals(TEST_SCENARIO.name, summary?.scenarioName)
     }
 
     // ---- helpers ----

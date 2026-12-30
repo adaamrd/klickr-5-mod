@@ -137,5 +137,14 @@
     <string name="quick_diagnostics_status_match" translatable="false">Match</string>
     <string name="quick_diagnostics_status_miss" translatable="false">Miss</string>
     <string name="quick_diagnostics_entry_frame" translatable="false">#%1$d</string>
+    <string name="quick_diagnostics_last_run_header" translatable="false">Last run: %1$s</string>
+    <string name="quick_diagnostics_last_run_no_counters" translatable="false">No counters recorded</string>
+    <string name="quick_diagnostics_stop_reason_completed" translatable="false">Completed</string>
+    <string name="quick_diagnostics_stop_reason_network_lost" translatable="false">Network lost</string>
+    <string name="quick_diagnostics_stop_reason_freeze" translatable="false">Screen frozen</string>
+    <string name="quick_diagnostics_stop_reason_safety_cap" translatable="false">Safety cap</string>
+    <string name="quick_diagnostics_stop_reason_projection_lost" translatable="false">Capture lost</string>
+    <string name="quick_diagnostics_stop_reason_user_stopped" translatable="false">Stopped</string>
+    <string name="quick_diagnostics_stop_reason_error" translatable="false">Error</string>
 
 </resources>

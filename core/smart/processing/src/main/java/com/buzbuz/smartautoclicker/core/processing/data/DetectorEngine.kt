@@ -47,7 +47,9 @@ import com.buzbuz.smartautoclicker.core.domain.model.event.Event
 import com.buzbuz.smartautoclicker.core.domain.model.event.EventGroup
 import com.buzbuz.smartautoclicker.core.domain.model.scenario.Scenario
 import com.buzbuz.smartautoclicker.core.processing.data.processor.ScenarioProcessor
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.AndroidNetworkDisconnectMonitor
 import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.CounterCheckpointCoordinator
+import com.buzbuz.smartautoclicker.core.processing.data.processor.reliability.SessionNetworkMonitor
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScalingManager
 import com.buzbuz.smartautoclicker.core.processing.data.scaling.ScreenConditionScalingInfo
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
@@ -55,7 +57,9 @@ import com.buzbuz.smartautoclicker.core.settings.domain.model.HumanizerProfile
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingListener
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticRingBuffer
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
 import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
+import com.buzbuz.smartautoclicker.core.processing.domain.model.StopReason
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -117,6 +121,15 @@ class DetectorEngine @Inject constructor(
     @VisibleForTesting internal var monotonicNanos: () -> Long = System::nanoTime
     /** Monotonic millisecond clock for adaptive FPS idle detection. */
     @VisibleForTesting internal var uptimeMillis: () -> Long = SystemClock::uptimeMillis
+    /** Factory creating the per-session network disconnect monitor (overridable in unit tests). */
+    @VisibleForTesting internal var networkMonitorFactory: (() -> Long) -> SessionNetworkMonitor =
+        { clock -> AndroidNetworkDisconnectMonitor(clock) }
+    /** Active session network monitor, started on [startDetection] and stopped on [stopDetection]. */
+    private var activeNetworkMonitor: SessionNetworkMonitor? = null
+    /** Name of the scenario currently being processed (for [lastRunSummary]). */
+    private var currentScenarioName: String = ""
+    /** Uptime timestamp when the active detection session began. */
+    private var sessionStartUptimeMs: Long = 0L
 
     /** Coroutine scope for the image processing. */
     private var processingScope: CoroutineScope? = null
@@ -152,6 +165,9 @@ class DetectorEngine @Inject constructor(
 
     private val _diagnosticLog = MutableStateFlow<List<DiagnosticLogEntry>>(emptyList())
     internal val diagnosticLog: StateFlow<List<DiagnosticLogEntry>> = _diagnosticLog
+
+    private val _lastRunSummary = MutableStateFlow<LastRunSummary?>(null)
+    internal val lastRunSummary: StateFlow<LastRunSummary?> = _lastRunSummary
 
     /** Scenario currently processed. Null if not detecting. */
     private var minProcessingDurationNs: Long = DEFAULT_MIN_PROCESSING_DURATION_NS
@@ -201,7 +217,7 @@ class DetectorEngine @Inject constructor(
             displayRecorder.apply {
                 startProjection(resultCode, data) {
                     Log.w(TAG, "projection lost")
-                    this@DetectorEngine.stopScreenRecord()
+                    this@DetectorEngine.stopScreenRecord(StopReason.PROJECTION_LOST)
                     onRecordingStopped?.invoke()
                 }
                 startScreenRecord(displaySize)
@@ -248,112 +264,143 @@ class DetectorEngine @Inject constructor(
         Log.i(TAG, "startDetection")
 
         processingScope?.launchProcessingJob {
-            // Setup native detector
-            imageDetector = detector
-            detector.init()
+            try {
+                // Setup native detector
+                imageDetector = detector
+                detector.init()
 
-            // Flat event list
-            val allEvents = eventGroups.flatMap { it.events }
+                // Flat event list
+                val allEvents = eventGroups.flatMap { it.events }
 
-            // Setup text detection models if needed
-            val requiredAlphabets = allEvents.getAllOCRAlphabets()
-            if (requiredAlphabets.isNotEmpty()) {
-                if (!detector.loadOcrModels(requiredAlphabets)) {
-                    _state.value = DetectorState.ERROR_OCR_MODEL_NOT_FOUND
-                    return@launchProcessingJob
+                // Setup text detection models if needed
+                val requiredAlphabets = allEvents.getAllOCRAlphabets()
+                if (requiredAlphabets.isNotEmpty()) {
+                    if (!detector.loadOcrModels(requiredAlphabets)) {
+                        detector.close()
+                        imageDetector = null
+                        _state.value = DetectorState.ERROR_OCR_MODEL_NOT_FOUND
+                        return@launchProcessingJob
+                    }
+                }
+
+                // Clear image cache and compute scaling info for detection
+                bitmapRepository.clearCache()
+
+                // Set the display projection to the scaled size
+                val scaledScreenSize = scalingManager.startScaling(
+                    quality = scenario.detectionQuality.toDouble(),
+                    events = allEvents,
+                    alignWidthToRowStride = true,
+                )
+                displayRecorder.resizeDisplay(displaySize = scaledScreenSize)
+                bitmapRepository.resizeCacheForDetection(
+                    requiredBytes = computeDetectionBitmapsBytes(scaledScreenSize, allEvents),
+                )
+
+                // Compute minimal processing duration
+                val frameLimit = scenario.computeRate
+                minProcessingDurationNs =
+                    if (frameLimit <= 0.0) DEFAULT_MIN_PROCESSING_DURATION_NS
+                    else (ONE_SECOND_IN_NANO / frameLimit).toLong()
+                val activeIntervalMs = max(1L, minProcessingDurationNs / ONE_MILLISECOND_IN_NANO)
+                adaptiveFpsController = AdaptiveFpsController(activeIntervalMs = activeIntervalMs)
+
+                Log.i(TAG, "Process scenario at ${if (frameLimit == 0.0) "unlimited" else frameLimit} FPS " +
+                        "(${minProcessingDurationNs}ns per loop)")
+
+                val humanizerConfig = settingsRepository.getHumanizerProfile().toHumanizerConfig()
+                val touchGracePauseSettings = settingsRepository.getTouchGracePauseSettings()
+                val freezeWatchdogSettings = settingsRepository.getFreezeWatchdogSettings()
+                val stepConfirmSettings = settingsRepository.getStepConfirmSettings()
+                val safetyGuardSettings = settingsRepository.getSafetyGuardSettings()
+
+                val coordinator = CounterCheckpointCoordinator(
+                    scenarioId = scenario.id.databaseId,
+                    settingsRepository = settingsRepository,
+                )
+                checkpointCoordinator = coordinator
+                val counterInitialValues = coordinator.loadInitialValues()
+
+                // Setup listeners if needed
+                if (liveDebugging || generateReport) {
+                    debuggingListener.onSessionStarted(
+                        scenario = scenario,
+                        counters = counters,
+                        generateLiveEvents = liveDebugging,
+                        generateReport = generateReport,
+                    )
+                }
+
+                // Instantiate the processor and initialize its detection state.
+                currentScenarioName = scenario.name
+                sessionStartUptimeMs = uptimeMillis()
+                resetDiagnosticState()
+                scenarioProcessor = ScenarioProcessor(
+                    processingTag = appComponentsProvider.originalAppId,
+                    imageDetector = detector,
+                    scalingManager = scalingManager,
+                    randomize = scenario.randomize,
+                    eventGroups = eventGroups,
+                    counters = counters,
+                    bitmapSupplier = bitmapRepository::getImageConditionBitmap,
+                    androidExecutor = actionExecutor,
+                    thirdPartyRepository = thirdPartyRepository,
+                    unblockWorkaroundEnabled = settingsRepository.isInputBlockWorkaroundEnabled(),
+                    onStopRequested = { stopDetection(StopReason.COMPLETED) },
+                    progressListener = if (liveDebugging || generateReport) debuggingListener else null,
+                    humanizerConfig = humanizerConfig,
+                    touchGracePauseSettings = touchGracePauseSettings,
+                    freezeWatchdogSettings = freezeWatchdogSettings,
+                    stepConfirmSettings = stepConfirmSettings,
+                    safetyGuardSettings = safetyGuardSettings,
+                    counterInitialValues = counterInitialValues,
+                    onCounterChanged = { name, value ->
+                        coordinator.onCounterChanged(name, value)
+                        updateActiveCounter(name, value)
+                    },
+                    onRequestPause = { stopDetection(StopReason.FREEZE_WATCHDOG) },
+                    onRequestStop = { stopDetection(StopReason.SAFETY_GUARD) },
+                    latestFrameProvider = { displayRecorder.acquireLatestBitmap() },
+                    onDiagnosticEntry = ::appendDiagnosticEntry,
+                )
+                // Apply touch grace watcher state after ScenarioProcessor construction (ActionExecutor.init calls resetState).
+                actionExecutor.setTouchGracePauseEnabled(touchGracePauseSettings.enabled)
+                if (touchGracePauseSettings.enabled) {
+                    actionExecutor.startUserTouchWatchingIfNeeded()
+                }
+                scenarioProcessor?.let { processor ->
+                    _activeEventGroups.value = processor.getEventGroupsSnapshot()
+                    _activeCounters.value = processor.getCounterValuesSnapshot()
+                    processor.onScenarioStart(context)
+                }
+
+                activeNetworkMonitor?.stop()
+                activeNetworkMonitor = networkMonitorFactory(uptimeMillis).also { monitor ->
+                    monitor.start(context, sessionStartUptimeMs)
+                }
+
+                processScreenImages()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                Log.e(TAG, "Unexpected error in detection startup/loop, recovering to RECORDING", t)
+                activeNetworkMonitor?.stop()
+                activeNetworkMonitor = null
+                publishLastRunSummary(StopReason.ERROR)
+                runCatching { imageDetector?.close() }
+                imageDetector = null
+                scenarioProcessor = null
+                actionExecutor.setTouchGracePauseEnabled(false)
+                actionExecutor.stopUserTouchWatchingIfNotHeld()
+                checkpointCoordinator = null
+                adaptiveFpsController.reset()
+                resetDiagnosticState()
+                scalingManager.stopScaling()
+                runCatching { displayRecorder.resizeDisplay(displayConfigManager.displayConfig.sizePx) }
+                if (_state.value == DetectorState.TRANSITIONING || _state.value == DetectorState.DETECTING) {
+                    _state.emit(DetectorState.RECORDING)
                 }
             }
-
-            // Clear image cache and compute scaling info for detection
-            bitmapRepository.clearCache()
-
-            // Set the display projection to the scaled size
-            val scaledScreenSize = scalingManager.startScaling(
-                quality = scenario.detectionQuality.toDouble(),
-                events = allEvents,
-                alignWidthToRowStride = true,
-            )
-            displayRecorder.resizeDisplay(displaySize = scaledScreenSize)
-            bitmapRepository.resizeCacheForDetection(
-                requiredBytes = computeDetectionBitmapsBytes(scaledScreenSize, allEvents),
-            )
-
-            // Compute minimal processing duration
-            val frameLimit = scenario.computeRate
-            minProcessingDurationNs =
-                if (frameLimit <= 0.0) DEFAULT_MIN_PROCESSING_DURATION_NS
-                else (ONE_SECOND_IN_NANO / frameLimit).toLong()
-            val activeIntervalMs = max(1L, minProcessingDurationNs / ONE_MILLISECOND_IN_NANO)
-            adaptiveFpsController = AdaptiveFpsController(activeIntervalMs = activeIntervalMs)
-
-            Log.i(TAG, "Process scenario at ${if (frameLimit == 0.0) "unlimited" else frameLimit} FPS " +
-                    "(${minProcessingDurationNs}ns per loop)")
-
-            val humanizerConfig = settingsRepository.getHumanizerProfile().toHumanizerConfig()
-            val touchGracePauseSettings = settingsRepository.getTouchGracePauseSettings()
-            val freezeWatchdogSettings = settingsRepository.getFreezeWatchdogSettings()
-            val stepConfirmSettings = settingsRepository.getStepConfirmSettings()
-            val safetyGuardSettings = settingsRepository.getSafetyGuardSettings()
-
-            val coordinator = CounterCheckpointCoordinator(
-                scenarioId = scenario.id.databaseId,
-                settingsRepository = settingsRepository,
-            )
-            checkpointCoordinator = coordinator
-            val counterInitialValues = coordinator.loadInitialValues()
-
-            // Setup listeners if needed
-            if (liveDebugging || generateReport) {
-                debuggingListener.onSessionStarted(
-                    scenario = scenario,
-                    counters = counters,
-                    generateLiveEvents = liveDebugging,
-                    generateReport = generateReport,
-                )
-            }
-
-            // Instantiate the processor and initialize its detection state.
-            resetDiagnosticState()
-            scenarioProcessor = ScenarioProcessor(
-                processingTag = appComponentsProvider.originalAppId,
-                imageDetector = detector,
-                scalingManager = scalingManager,
-                randomize = scenario.randomize,
-                eventGroups = eventGroups,
-                counters = counters,
-                bitmapSupplier = bitmapRepository::getImageConditionBitmap,
-                androidExecutor = actionExecutor,
-                thirdPartyRepository = thirdPartyRepository,
-                unblockWorkaroundEnabled = settingsRepository.isInputBlockWorkaroundEnabled(),
-                onStopRequested = { stopDetection() },
-                progressListener = if (liveDebugging || generateReport) debuggingListener else null,
-                humanizerConfig = humanizerConfig,
-                touchGracePauseSettings = touchGracePauseSettings,
-                freezeWatchdogSettings = freezeWatchdogSettings,
-                stepConfirmSettings = stepConfirmSettings,
-                safetyGuardSettings = safetyGuardSettings,
-                counterInitialValues = counterInitialValues,
-                onCounterChanged = { name, value ->
-                    coordinator.onCounterChanged(name, value)
-                    updateActiveCounter(name, value)
-                },
-                onRequestPause = { stopDetection() },
-                onRequestStop = { stopDetection() },
-                latestFrameProvider = { displayRecorder.acquireLatestBitmap() },
-                onDiagnosticEntry = ::appendDiagnosticEntry,
-            )
-            // Apply touch grace watcher state after ScenarioProcessor construction (ActionExecutor.init calls resetState).
-            actionExecutor.setTouchGracePauseEnabled(touchGracePauseSettings.enabled)
-            if (touchGracePauseSettings.enabled) {
-                actionExecutor.startUserTouchWatchingIfNeeded()
-            }
-            scenarioProcessor?.let { processor ->
-                _activeEventGroups.value = processor.getEventGroupsSnapshot()
-                _activeCounters.value = processor.getCounterValuesSnapshot()
-                processor.onScenarioStart(context)
-            }
-
-            processScreenImages()
         }
     }
 
@@ -417,7 +464,7 @@ class DetectorEngine @Inject constructor(
      * image. Note that this will not stop the screen recording, you should still call [stopScreenRecord] to completely
      * release the [DetectorEngine] resources.
      */
-    internal fun stopDetection() {
+    internal fun stopDetection(reason: StopReason = StopReason.USER_STOPPED) {
         if (_state.value != DetectorState.DETECTING) {
             Log.w(TAG, "stopDetection: detection is not started.")
             return
@@ -425,10 +472,13 @@ class DetectorEngine @Inject constructor(
         _state.value = DetectorState.TRANSITIONING
 
         processingShutdownJob = processingScope?.launch {
-            Log.i(TAG, "stopDetection")
+            Log.i(TAG, "stopDetection (reason=$reason)")
 
+            activeNetworkMonitor?.stop()
+            activeNetworkMonitor = null
             processingJob?.cancelAndJoin()
             processingJob = null
+            publishLastRunSummary(reason)
             imageDetector?.close()
             imageDetector = null
             scenarioProcessor?.onScenarioEnd()
@@ -461,12 +511,22 @@ class DetectorEngine @Inject constructor(
      * First, calls [stopDetection] if the detection was active. Then, stop the screen recording and release any related
      * resources.
      */
-    internal fun stopScreenRecord() {
-        if (_state.value == DetectorState.DETECTING) {
-            stopDetection()
-            stopRecording()
-        } else if (_state.value == DetectorState.RECORDING) {
-            stopRecording()
+    internal fun stopScreenRecord(reason: StopReason = StopReason.USER_STOPPED) {
+        when (_state.value) {
+            DetectorState.DETECTING -> {
+                stopDetection(reason)
+                stopRecording()
+            }
+            DetectorState.CREATED -> Unit
+            else -> {
+                // Recover cleanly from RECORDING, TRANSITIONING, or ERROR_* states so a lost
+                // MediaProjection (e.g. when a system screen recorder starts) never deadlocks the engine.
+                activeNetworkMonitor?.stop()
+                activeNetworkMonitor = null
+                processingJob?.cancel()
+                processingJob = null
+                stopRecording()
+            }
         }
     }
 
@@ -491,8 +551,15 @@ class DetectorEngine @Inject constructor(
         _state.emit(DetectorState.DETECTING)
 
         var processingDurationNs: Long
+        var consecutiveNullFrames = 0
         while (processingJob?.isActive == true && !orientationChangeRequested && _state.value == DetectorState.DETECTING) {
+            if (activeNetworkMonitor?.shouldAutoStopForDisconnect(uptimeMillis()) == true) {
+                Log.w(TAG, "Internet connection lost during online session; auto-stopping detection")
+                stopDetection(StopReason.NETWORK_LOST)
+                break
+            }
             displayRecorder.acquireLatestBitmap()?.let { screenFrame ->
+                consecutiveNullFrames = 0
                 val frameGenerationId = displayRecorder.frameGenerationId
                 val processor = scenarioProcessor
                 val frameStartNs = monotonicNanos()
@@ -533,7 +600,46 @@ class DetectorEngine @Inject constructor(
                     yield()
                 }
 
-            } ?: delay(NO_IMAGE_DELAY_MS.milliseconds)
+            } ?: run {
+                consecutiveNullFrames++
+                if (consecutiveNullFrames == NULL_FRAME_REFRESH_THRESHOLD) {
+                    consecutiveNullFrames = 0
+                    displayRecorder.refreshCaptureSurface()
+                }
+                delay(NO_IMAGE_DELAY_MS.milliseconds)
+            }
+        }
+    }
+
+    private fun publishLastRunSummary(reason: StopReason) {
+        val finalCounters = scenarioProcessor?.getCounterValuesSnapshot()
+            ?.takeIf { it.isNotEmpty() }
+            ?: _activeCounters.value
+        val durationMs = if (sessionStartUptimeMs > 0L) {
+            (uptimeMillis() - sessionStartUptimeMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val summary = LastRunSummary(
+            scenarioName = currentScenarioName,
+            stopReason = reason,
+            counters = finalCounters,
+            durationMs = durationMs,
+            timestampMs = System.currentTimeMillis(),
+        )
+        _lastRunSummary.value = summary
+
+        val shouldNotify = reason == StopReason.NETWORK_LOST ||
+            reason == StopReason.PROJECTION_LOST ||
+            reason == StopReason.COMPLETED ||
+            reason == StopReason.ERROR ||
+            (reason == StopReason.USER_STOPPED && finalCounters.isNotEmpty())
+        if (shouldNotify) {
+            runCatching {
+                actionExecutor.postNotification(
+                    AndroidNetworkDisconnectMonitor.buildRunSummaryNotificationRequest(summary),
+                )
+            }
         }
     }
 
@@ -707,6 +813,8 @@ internal enum class DetectorState {
  * This is to avoid spamming when there is no image.
  */
 private const val NO_IMAGE_DELAY_MS = 20L
+/** Consecutive null frame polls (~1s at 20ms) before nudging the VirtualDisplay capture surface. */
+private const val NULL_FRAME_REFRESH_THRESHOLD = 50
 /** Debounce delay for orientation changes, to avoid restarting detection on every intermediate rotation event. */
 private const val ORIENTATION_CHANGE_DEBOUNCE_MS = 100L
 

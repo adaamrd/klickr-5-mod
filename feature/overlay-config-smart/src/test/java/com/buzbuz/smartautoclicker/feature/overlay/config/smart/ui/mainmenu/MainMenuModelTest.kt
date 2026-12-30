@@ -26,6 +26,8 @@ import com.buzbuz.smartautoclicker.core.common.revenue.domain.model.UserBillingS
 import com.buzbuz.smartautoclicker.core.common.tutorial.domain.TutorialRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
+import com.buzbuz.smartautoclicker.core.processing.domain.model.StopReason
 import com.buzbuz.smartautoclicker.core.settings.domain.SettingsRepository
 import com.buzbuz.smartautoclicker.core.smart.debugging.domain.DebuggingRepository
 import com.buzbuz.smartautoclicker.feature.overlay.config.smart.domain.EditionRepository
@@ -75,6 +77,7 @@ class MainMenuModelTest {
     private val miniHudPinnedCounterName = MutableStateFlow("")
     private val currentFps = MutableStateFlow(0f)
     private val activeCounters = MutableStateFlow<Map<String, Double>>(emptyMap())
+    private val lastRunSummary = MutableStateFlow<LastRunSummary?>(null)
 
     private val mockContext: Context = mockk()
     private val mockRevenueNavigator: RevenueNavigator = mockk(relaxed = true)
@@ -88,6 +91,7 @@ class MainMenuModelTest {
         every { canStartDetection } returns flowOf(true)
         every { currentFps } returns this@MainMenuModelTest.currentFps
         every { activeCounters } returns this@MainMenuModelTest.activeCounters
+        every { lastRunSummary } returns this@MainMenuModelTest.lastRunSummary
     }
     private val mockEditionRepository: EditionRepository = mockk(relaxed = true) {
         every { isEditionSynchronized } returns flowOf(true)
@@ -255,6 +259,27 @@ class MainMenuModelTest {
 
         currentFps.value = Float.POSITIVE_INFINITY
         assertEquals(0, viewModel.uiState.value?.currentFps)
+    }
+
+    @Test
+    fun uiState_miniHud_showsLastRunSummaryCounterAndBadgeWhenStopped() {
+        activeCounters.value = emptyMap()
+        lastRunSummary.value = LastRunSummary(
+            scenarioName = "2-Skill Loaisa",
+            stopReason = StopReason.NETWORK_LOST,
+            counters = linkedMapOf("skilled" to 85.0),
+            durationMs = 45_000L,
+            timestampMs = 1_000L,
+        )
+
+        val state = viewModel.uiState.value
+        assertEquals("skilled: 85", state?.miniHudCounterText)
+        assertEquals("! Net", state?.miniHudStatusBadge)
+        assertTrue(state?.isMiniHudAlert == true)
+
+        lastRunSummary.value = lastRunSummary.value!!.copy(stopReason = StopReason.COMPLETED)
+        assertEquals("✓", viewModel.uiState.value?.miniHudStatusBadge)
+        assertFalse(viewModel.uiState.value?.isMiniHudAlert == true)
     }
 
     /** MockK can't stub [IRevenueRepository.consumeTrial] because it returns a value class. */

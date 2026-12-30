@@ -46,6 +46,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -462,6 +463,7 @@ private fun QuickDiagnosticsAndCollapseButtons(
     )
 }
 
+@OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
 internal fun MiniHud(
     uiState: MainMenuUiState,
@@ -476,16 +478,46 @@ internal fun MiniHud(
     val toggleLabel = stringResource(R.string.content_desc_mini_hud_toggle)
     val expandLabel = stringResource(R.string.content_desc_expand_menu)
     val fpsText = stringResource(R.string.mini_hud_fps_format, uiState.currentFps)
+    val hudAlpha = if (uiState.isDetecting) MINI_HUD_ACTIVE_ALPHA else MINI_HUD_IDLE_ALPHA
+    val borderColor = when {
+        uiState.isDetecting -> KlickrTheme.colors.gestureMove.copy(alpha = MINI_HUD_ACTIVE_BORDER_ALPHA)
+        uiState.isMiniHudAlert -> KlickrTheme.colors.gestureRelease.copy(alpha = MINI_HUD_ACTIVE_BORDER_ALPHA)
+        uiState.miniHudStatusBadge != null -> KlickrTheme.colors.gestureMove.copy(alpha = MINI_HUD_BORDER_ALPHA)
+        else -> contentColor.copy(alpha = MINI_HUD_BORDER_ALPHA)
+    }
 
     Row(
         modifier = modifier
-            .graphicsLayer { alpha = MINI_HUD_ALPHA }
+            .graphicsLayer { alpha = hudAlpha }
             .clip(CircleShape)
             .background(KlickrTheme.overlay.scrim)
-            .border(width = 1.dp, color = contentColor.copy(alpha = MINI_HUD_BORDER_ALPHA), shape = CircleShape)
+            .border(width = 1.dp, color = borderColor, shape = CircleShape)
             .heightIn(min = MINI_HUD_MIN_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Dedicated one-tap arrow button to expand the full menu bar from collapsed mode.
+        Box(
+            modifier = Modifier
+                .size(MINI_HUD_ARROW_TOUCH_SIZE)
+                .clip(CircleShape)
+                .clickable(onClickLabel = expandLabel, onClick = onExpandClicked),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ds_ic_chevron_right),
+                contentDescription = expandLabel,
+                colorFilter = ColorFilter.tint(contentColor),
+                modifier = Modifier.size(MINI_HUD_ARROW_ICON_SIZE),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(MINI_HUD_DIVIDER_HEIGHT)
+                .background(contentColor.copy(alpha = MINI_HUD_DIVIDER_ALPHA)),
+        )
+
         Row(
             modifier = Modifier
                 .semantics(mergeDescendants = true) { contentDescription = miniHudDescription }
@@ -497,7 +529,7 @@ internal fun MiniHud(
                     onLongClick = onExpandClicked,
                 )
                 .padding(
-                    start = KlickrTheme.spacing.m,
+                    start = KlickrTheme.spacing.s,
                     end = if (onMoveBy != null && !isPositionLocked) KlickrTheme.spacing.xs else KlickrTheme.spacing.m,
                     top = KlickrTheme.spacing.xs,
                     bottom = KlickrTheme.spacing.xs,
@@ -505,6 +537,25 @@ internal fun MiniHud(
             horizontalArrangement = Arrangement.spacedBy(MINI_HUD_ITEM_SPACING),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(contentAlignment = Alignment.Center) {
+                Image(
+                    painter = rememberAnimatedVectorPainter(
+                        animatedImageVector = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_pause),
+                        atEnd = uiState.isDetecting,
+                    ),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(
+                        if (uiState.isDetecting) KlickrTheme.colors.gestureMove else contentColor,
+                    ),
+                    modifier = Modifier.size(MINI_HUD_PLAY_ICON_SIZE),
+                )
+                if (uiState.isProjectionErrorVisible) {
+                    ErrorBadge(
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                }
+            }
+
             MiniHudStatusDot(isDetecting = uiState.isDetecting)
 
             if (uiState.miniHudCounterText != null) {
@@ -512,7 +563,7 @@ internal fun MiniHud(
                     text = uiState.miniHudCounterText,
                     style = TextStyle(
                         color = contentColor,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     maxLines = 1,
@@ -527,12 +578,22 @@ internal fun MiniHud(
                 )
             }
 
+            val secondaryText = if (!uiState.isDetecting && uiState.miniHudStatusBadge != null) {
+                uiState.miniHudStatusBadge
+            } else {
+                fpsText
+            }
+            val secondaryColor = when {
+                !uiState.isDetecting && uiState.isMiniHudAlert -> KlickrTheme.colors.warning
+                !uiState.isDetecting && uiState.miniHudStatusBadge != null -> KlickrTheme.colors.gestureMove
+                else -> contentColor
+            }
             BasicText(
-                text = fpsText,
+                text = secondaryText,
                 style = TextStyle(
-                    color = contentColor,
+                    color = secondaryColor,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (!uiState.isDetecting && uiState.miniHudStatusBadge != null) FontWeight.Bold else FontWeight.Medium,
                 ),
                 maxLines = 1,
             )
@@ -706,19 +767,24 @@ private fun MainMenuPreview() {
 
 /** Same as the default LayoutTransition duration, used by the View based menus. */
 private const val RESIZE_DURATION_MS = 300
-private const val MINI_HUD_ALPHA = 0.35f
-private const val MINI_HUD_BORDER_ALPHA = 0.25f
-private const val MINI_HUD_DIVIDER_ALPHA = 0.35f
-private const val MINI_HUD_DOT_PAUSED_ALPHA = 0.65f
+private const val MINI_HUD_IDLE_ALPHA = 0.78f
+private const val MINI_HUD_ACTIVE_ALPHA = 0.85f
+private const val MINI_HUD_BORDER_ALPHA = 0.45f
+private const val MINI_HUD_ACTIVE_BORDER_ALPHA = 0.75f
+private const val MINI_HUD_DIVIDER_ALPHA = 0.40f
+private const val MINI_HUD_DOT_PAUSED_ALPHA = 0.75f
 private const val MINI_HUD_PULSE_MIN = 0.6f
 private const val MINI_HUD_PULSE_SCALE_MIN = 0.85f
 private const val MINI_HUD_PULSE_DURATION_MS = 900
 private const val MINI_HUD_TRANSITION_SCALE = 0.9f
-private val MINI_HUD_MIN_HEIGHT = 32.dp
+private val MINI_HUD_MIN_HEIGHT = 34.dp
 private val MINI_HUD_ITEM_SPACING = 6.dp
+private val MINI_HUD_ARROW_TOUCH_SIZE = 28.dp
+private val MINI_HUD_ARROW_ICON_SIZE = 18.dp
+private val MINI_HUD_PLAY_ICON_SIZE = 16.dp
 private val MINI_HUD_DOT_SIZE = 8.dp
-private val MINI_HUD_DIVIDER_HEIGHT = 10.dp
-private val MINI_HUD_COUNTER_MAX_WIDTH = 76.dp
-private val MINI_HUD_DRAG_TOUCH_SIZE = 24.dp
+private val MINI_HUD_DIVIDER_HEIGHT = 12.dp
+private val MINI_HUD_COUNTER_MAX_WIDTH = 104.dp
+private val MINI_HUD_DRAG_TOUCH_SIZE = 26.dp
 private val MINI_HUD_DRAG_ICON_PADDING = 5.dp
 

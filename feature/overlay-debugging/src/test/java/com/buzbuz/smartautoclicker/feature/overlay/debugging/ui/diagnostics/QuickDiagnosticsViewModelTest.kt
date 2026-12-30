@@ -19,7 +19,9 @@ package com.buzbuz.smartautoclicker.feature.overlay.debugging.ui.diagnostics
 import com.buzbuz.smartautoclicker.core.processing.domain.SmartProcessingRepository
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DetectionState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
 import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
+import com.buzbuz.smartautoclicker.core.processing.domain.model.StopReason
 import com.buzbuz.smartautoclicker.core.processing.domain.model.MAX_DIAGNOSTIC_LOG_ENTRIES
 import io.mockk.every
 import io.mockk.mockk
@@ -49,6 +51,7 @@ class QuickDiagnosticsViewModelTest {
     private val currentFps = MutableStateFlow(0f)
     private val activeEventGroups = MutableStateFlow<List<LiveEventGroupState>>(emptyList())
     private val diagnosticLog = MutableStateFlow<List<DiagnosticLogEntry>>(emptyList())
+    private val lastRunSummary = MutableStateFlow<LastRunSummary?>(null)
 
     private lateinit var viewModel: QuickDiagnosticsViewModel
 
@@ -60,6 +63,7 @@ class QuickDiagnosticsViewModelTest {
         every { mockProcessingRepository.currentFps } returns currentFps
         every { mockProcessingRepository.activeEventGroups } returns activeEventGroups
         every { mockProcessingRepository.diagnosticLog } returns diagnosticLog
+        every { mockProcessingRepository.lastRunSummary } returns lastRunSummary
 
         viewModel = QuickDiagnosticsViewModel(mockProcessingRepository)
     }
@@ -220,6 +224,22 @@ class QuickDiagnosticsViewModelTest {
 
         assertEquals("12ms", formatEntryDurationMs(12L))
         assertEquals("0ms", formatEntryDurationMs(-3L))
+    }
+
+    @Test
+    fun `last run summary propagates to ui state`() = runTest {
+        collectUiState()
+
+        val summary = LastRunSummary(
+            scenarioName = "1-Buy Loaisa",
+            stopReason = StopReason.NETWORK_LOST,
+            counters = mapOf("bought" to 85.0),
+            durationMs = 90_000L,
+            timestampMs = 5_000L,
+        )
+        lastRunSummary.value = summary
+
+        assertEquals(summary, viewModel.uiState.value.lastRunSummary)
     }
 
     private fun TestScope.collectUiState() {

@@ -71,8 +71,12 @@ import com.buzbuz.smartautoclicker.core.common.designsystem.theme.KlickrTheme
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.DialogDestination
 import com.buzbuz.smartautoclicker.core.common.overlays.navigation.OverlayBackStack
 import com.buzbuz.smartautoclicker.core.processing.domain.model.DiagnosticLogEntry
+import com.buzbuz.smartautoclicker.core.processing.domain.model.LastRunSummary
 import com.buzbuz.smartautoclicker.core.processing.domain.model.LiveEventGroupState
 import com.buzbuz.smartautoclicker.core.processing.domain.model.MAX_DIAGNOSTIC_LOG_ENTRIES
+import com.buzbuz.smartautoclicker.core.processing.domain.model.StopReason
+import com.buzbuz.smartautoclicker.core.processing.domain.model.formatRunDuration
+import com.buzbuz.smartautoclicker.core.processing.domain.model.formatSummaryCounterValue
 import com.buzbuz.smartautoclicker.feature.overlay.debugging.R
 
 /** Overlay dialog hosting the live Event Group Switcher and 30-entry diagnostic ring-buffer log. */
@@ -126,6 +130,15 @@ internal fun QuickDiagnosticsDialog(
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            uiState.lastRunSummary?.let { summary ->
+                LastRunSummaryBanner(
+                    summary = summary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = KlickrTheme.spacing.l, vertical = KlickrTheme.spacing.xs),
+                )
+            }
+
             QuickDiagnosticsTabBar(
                 selectedTab = uiState.selectedTab,
                 groupCount = uiState.eventGroups.size,
@@ -152,6 +165,79 @@ internal fun QuickDiagnosticsDialog(
                     modifier = listModifier,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LastRunSummaryBanner(
+    summary: LastRunSummary,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = when {
+        summary.isAlert -> MaterialTheme.colorScheme.errorContainer
+        summary.stopReason == StopReason.COMPLETED -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = when {
+        summary.isAlert -> MaterialTheme.colorScheme.onErrorContainer
+        summary.stopReason == StopReason.COMPLETED -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val reasonText = when (summary.stopReason) {
+        StopReason.COMPLETED -> stringResource(R.string.quick_diagnostics_stop_reason_completed)
+        StopReason.NETWORK_LOST -> stringResource(R.string.quick_diagnostics_stop_reason_network_lost)
+        StopReason.FREEZE_WATCHDOG -> stringResource(R.string.quick_diagnostics_stop_reason_freeze)
+        StopReason.SAFETY_GUARD -> stringResource(R.string.quick_diagnostics_stop_reason_safety_cap)
+        StopReason.PROJECTION_LOST -> stringResource(R.string.quick_diagnostics_stop_reason_projection_lost)
+        StopReason.USER_STOPPED -> stringResource(R.string.quick_diagnostics_stop_reason_user_stopped)
+        StopReason.ERROR -> stringResource(R.string.quick_diagnostics_stop_reason_error)
+    }
+    val countersText = if (summary.counters.isEmpty()) {
+        stringResource(R.string.quick_diagnostics_last_run_no_counters)
+    } else {
+        summary.counters.entries.joinToString(separator = " • ") { (name, value) ->
+            "${name.trim()}: ${formatSummaryCounterValue(value)}"
+        }
+    }
+    val durationText = formatRunDuration(summary.durationMs)
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = KlickrTheme.spacing.m, vertical = KlickrTheme.spacing.s),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.quick_diagnostics_last_run_header, reasonText),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(KlickrTheme.spacing.s))
+                Text(
+                    text = durationText,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = countersText,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
